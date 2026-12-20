@@ -1,0 +1,65 @@
+<script setup lang="ts">
+import { TriangleAlert } from '@lucide/vue'
+import { computed } from 'vue'
+import AppBadge from '@/components/common/AppBadge.vue'
+import ProgressBar from '@/components/common/ProgressBar.vue'
+import type { ProgressSummary } from '@/types/common'
+import type { LearningTopic } from '@/types/learning'
+import { formatMinutes } from '@/utils/progress'
+import LearningTaskCard from './LearningTaskCard.vue'
+
+const props = defineProps<{
+  month: number
+  monthTitle: string
+  week: number
+  /** Topics to show (may be filtered). */
+  topics: LearningTopic[]
+  /** Totals for the whole week, regardless of filters. */
+  progress: ProgressSummary
+  plannedMinutes: number
+  capacityMinutes: number
+  isCurrent: boolean
+}>()
+
+const emit = defineEmits<{ edit: [topic: LearningTopic] }>()
+
+const overCapacity = computed(() => props.plannedMinutes > props.capacityMinutes)
+</script>
+
+<template>
+  <section
+    class="rounded-xl border bg-surface p-4 sm:p-5"
+    :class="isCurrent ? 'border-accent/30' : 'border-line'"
+    :aria-label="`Month ${month}, week ${week}`"
+  >
+    <header class="flex flex-wrap items-start justify-between gap-3">
+      <div class="min-w-0">
+        <p class="text-[11px] font-medium uppercase tracking-wider text-ink-faint">Month {{ month }} · {{ monthTitle }}</p>
+        <h3 class="mt-0.5 flex items-center gap-2 text-sm font-semibold text-ink">
+          Week {{ week }}
+          <AppBadge v-if="isCurrent" tone="accent">This week</AppBadge>
+        </h3>
+      </div>
+      <div class="text-right text-xs">
+        <p class="tabular-nums text-ink-muted">{{ progress.completed }} / {{ progress.total }} done</p>
+        <p class="mt-0.5 tabular-nums" :class="overCapacity ? 'text-warning' : 'text-ink-faint'">
+          {{ formatMinutes(plannedMinutes) }} planned of {{ formatMinutes(capacityMinutes) }}
+        </p>
+      </div>
+    </header>
+
+    <ProgressBar class="mt-3" :value="progress.percent" :label="`Month ${month} week ${week} progress`" />
+
+    <p v-if="overCapacity" class="mt-3 flex items-start gap-2 text-xs text-warning">
+      <TriangleAlert class="mt-px size-3.5 shrink-0" aria-hidden="true" />
+      This week is planned beyond your study slots. Shorten estimates or add slots to the schedule.
+    </p>
+
+    <ul class="mt-4 space-y-2">
+      <LearningTaskCard v-for="topic in topics" :key="topic.id" :topic="topic" @edit="emit('edit', $event)" />
+    </ul>
+    <p v-if="topics.length < progress.total" class="mt-2 text-xs text-ink-faint">
+      Showing {{ topics.length }} of {{ progress.total }} topics in this week (filtered).
+    </p>
+  </section>
+</template>
