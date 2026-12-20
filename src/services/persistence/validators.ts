@@ -5,13 +5,15 @@
 import type { DailyLog, DailyLogMap } from '@/types/dashboard'
 import type {
   LearningState,
+  LearningStateV1,
   LearningTopic,
+  PlanItem,
   StudySession,
   StudySlot,
   StudyTimerState,
 } from '@/types/learning'
-import type { Preferences } from '@/types/preferences'
-import { isISODate, isTime } from '@/utils/date'
+import type { Preferences, PreferencesV1 } from '@/types/preferences'
+import { isISODate, isTime, isValidTimeZone } from '@/utils/date'
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -78,22 +80,40 @@ function isTimer(v: unknown): v is StudyTimerState {
   )
 }
 
-export function isLearningState(v: unknown): v is LearningState {
+function isPlanItem(v: unknown): v is PlanItem {
+  return isRecord(v) && isString(v.topicId) && isFiniteNumber(v.minutes) && v.minutes >= 0 && (v.slotId === null || isString(v.slotId))
+}
+
+function hasLearningCore(v: Record<string, unknown>): boolean {
   return (
-    isRecord(v) &&
     Array.isArray(v.topics) &&
     v.topics.every(isTopic) &&
     Array.isArray(v.sessions) &&
     v.sessions.every(isSession) &&
     Array.isArray(v.schedule) &&
     v.schedule.every(isSlot) &&
-    isTimer(v.timer) &&
-    isRecord(v.dailyAssignments) &&
-    Object.values(v.dailyAssignments).every(isString)
+    isTimer(v.timer)
   )
 }
 
-export function isPreferences(v: unknown): v is Preferences {
+export function isLearningStateV1(v: unknown): v is LearningStateV1 {
+  return isRecord(v) && hasLearningCore(v) && isRecord(v.dailyAssignments) && Object.values(v.dailyAssignments).every(isString)
+}
+
+export function isLearningState(v: unknown): v is LearningState {
+  return (
+    isRecord(v) &&
+    hasLearningCore(v) &&
+    isRecord(v.dailyPlans) &&
+    Object.entries(v.dailyPlans).every(([date, items]) => isISODate(date) && Array.isArray(items) && items.every(isPlanItem)) &&
+    Array.isArray(v.skippedDates) &&
+    v.skippedDates.every(isISODate) &&
+    isRecord(v.deferrals) &&
+    Object.values(v.deferrals).every(isISODate)
+  )
+}
+
+export function isPreferencesV1(v: unknown): v is PreferencesV1 {
   return (
     isRecord(v) &&
     isString(v.profileName) &&
@@ -106,6 +126,16 @@ export function isPreferences(v: unknown): v is Preferences {
     isFiniteNumber(v.proteinTargetG) &&
     Array.isArray(v.workoutDays) &&
     v.workoutDays.every((d) => isIntIn(d, 0, 6))
+  )
+}
+
+export function isPreferences(v: unknown): v is Preferences {
+  if (!isPreferencesV1(v)) return false
+  const added = v as unknown as Record<string, unknown>
+  return (
+    isValidTimeZone(added.timeZone) &&
+    isIntIn(added.weeklyGoalMinutes, 0, 7 * 24 * 60) &&
+    isIntIn(added.weeklyTopicGoal, 0, 50)
   )
 }
 

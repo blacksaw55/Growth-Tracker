@@ -10,4 +10,9 @@ export interface Repository<T> {
   load(): Promise<T | null>
   save(value: T): Promise<void>
   clear(): Promise<void>
+  /**
+   * Calls `listener` when the stored value is changed elsewhere (another tab,
+   * or another device later). Returns an unsubscribe function.
+   */
+  subscribe(listener: () => void): () => void
 }

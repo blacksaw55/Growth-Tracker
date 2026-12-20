@@ -13,6 +13,23 @@ export interface Preferences {
   proteinTargetG: number
   /** Gym days as JS weekday numbers (0 = Sunday … 6 = Saturday). */
   workoutDays: number[]
+  /** IANA time zone that decides what "today" is. Default `Asia/Kolkata`. */
+  timeZone: string
+  /** Weekly study-time goal in minutes (≤ the weekly study schedule). */
+  weeklyGoalMinutes: number
+  /** Roadmap topics to finish per week. */
+  weeklyTopicGoal: number
+}
+
+/** Preferences saved by Stage 2 (storage version 1). */
+export type PreferencesV1 = Omit<Preferences, 'timeZone' | 'weeklyGoalMinutes' | 'weeklyTopicGoal'>
+
+export interface ChallengeSettings {
+  challengeStartDate: string
+  challengeLengthDays: number
+  timeZone: string
+  weeklyGoalMinutes: number
+  weeklyTopicGoal: number
 }
 
 export type NutritionTargets = Pick<Preferences, 'calorieTarget' | 'proteinTargetG'>

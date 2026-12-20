@@ -25,11 +25,23 @@ export interface UserProfile {
   targetWeightKg: number
 }
 
+export type ChallengePhase = 'not-started' | 'core' | 'buffer' | 'finished'
+
 export interface Challenge {
   /** ISO date (YYYY-MM-DD) the challenge started. */
   startDate: string
+  /** ISO date of the last challenge day. */
+  endDate: string
+  /** Today's challenge day, clamped to 1…totalDays (for display). */
   currentDay: number
+  /** Calendar days elapsed since the start, including today (0 before the start). Not task progress. */
+  elapsedDays: number
   totalDays: number
+  /** Days in the 16 core roadmap weeks (112). */
+  coreDays: number
+  /** Days after the core weeks for revision, catch-up and mock interviews. */
+  bufferDays: number
+  phase: ChallengePhase
 }
 
 export interface ScheduleItem {
@@ -39,6 +51,8 @@ export interface ScheduleItem {
   /** Optional end time (`HH:mm`) for blocks such as study slots. */
   until?: string
   title: string
+  /** Secondary line, e.g. the topic planned in a study slot. */
+  detail?: string
   category: ScheduleCategory
   completed: boolean
   link?: ScheduleLink

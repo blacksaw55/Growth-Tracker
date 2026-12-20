@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { TriangleAlert } from '@lucide/vue'
-import { computed } from 'vue'
+import { ChevronDown, MessagesSquare, TriangleAlert } from '@lucide/vue'
+import { computed, ref } from 'vue'
 import AppBadge from '@/components/common/AppBadge.vue'
 import ProgressBar from '@/components/common/ProgressBar.vue'
 import type { ProgressSummary } from '@/types/common'
 import type { LearningTopic } from '@/types/learning'
 import { formatMinutes } from '@/utils/progress'
+import InterviewDrillCard from './InterviewDrillCard.vue'
 import LearningTaskCard from './LearningTaskCard.vue'
 
 const props = defineProps<{
@@ -19,7 +20,11 @@ const props = defineProps<{
   plannedMinutes: number
   capacityMinutes: number
   isCurrent: boolean
+  /** e.g. `21 Dec – 27 Dec` */
+  dateRange: string
 }>()
+
+const showDrill = ref(false)
 
 const emit = defineEmits<{ edit: [topic: LearningTopic] }>()
 
@@ -37,6 +42,7 @@ const overCapacity = computed(() => props.plannedMinutes > props.capacityMinutes
         <p class="text-[11px] font-medium uppercase tracking-wider text-ink-faint">Month {{ month }} · {{ monthTitle }}</p>
         <h3 class="mt-0.5 flex items-center gap-2 text-sm font-semibold text-ink">
           Week {{ week }}
+          <span class="text-xs font-normal text-ink-faint">{{ dateRange }}</span>
           <AppBadge v-if="isCurrent" tone="accent">This week</AppBadge>
         </h3>
       </div>
@@ -54,6 +60,18 @@ const overCapacity = computed(() => props.plannedMinutes > props.capacityMinutes
       <TriangleAlert class="mt-px size-3.5 shrink-0" aria-hidden="true" />
       This week is planned beyond your study slots. Shorten estimates or add slots to the schedule.
     </p>
+
+    <button
+      type="button"
+      class="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted hover:text-ink"
+      :aria-expanded="showDrill"
+      @click="showDrill = !showDrill"
+    >
+      <MessagesSquare class="size-3.5 text-warning" aria-hidden="true" />
+      Interview drill for this week
+      <ChevronDown class="size-3.5 transition-transform" :class="{ 'rotate-180': showDrill }" aria-hidden="true" />
+    </button>
+    <InterviewDrillCard v-if="showDrill" class="mt-2" :month="month" :week="week" />
 
     <ul class="mt-4 space-y-2">
       <LearningTaskCard v-for="topic in topics" :key="topic.id" :topic="topic" @edit="emit('edit', $event)" />

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, Clock, History, Pencil, Play, Timer, Trash2, X } from '@lucide/vue'
+import { CalendarArrowUp, CalendarClock, ChevronDown, Clock, History, Pencil, Play, Timer, Trash2, Undo2, X } from '@lucide/vue'
 import { storeToRefs } from 'pinia'
 import { computed, ref, useId } from 'vue'
 import AppButton from '@/components/common/AppButton.vue'
@@ -7,17 +7,19 @@ import CheckboxControl from '@/components/common/CheckboxControl.vue'
 import ProgressBar from '@/components/common/ProgressBar.vue'
 import { useLearningStore } from '@/stores/learning'
 import type { LearningTopic, Priority } from '@/types/learning'
-import { formatDayMonth, parseISODate } from '@/utils/date'
+import { todayISO } from '@/composables/useNow'
+import { addDaysISO, formatDayMonth, formatShortDate, formatTimeRange, parseISODate } from '@/utils/date'
 import { formatDuration, formatMinutes } from '@/utils/progress'
 import LearningNotes from './LearningNotes.vue'
 import LogTimeForm from './LogTimeForm.vue'
 import TopicStatusBadge from './TopicStatusBadge.vue'
+import TopicStudyGuide from './TopicStudyGuide.vue'
 
 const props = defineProps<{ topic: LearningTopic }>()
 const emit = defineEmits<{ edit: [topic: LearningTopic] }>()
 
 const learning = useLearningStore()
-const { timer } = storeToRefs(learning)
+const { timer, schedule } = storeToRefs(learning)
 
 const expanded = ref(false)
 const loggingTime = ref(false)
@@ -29,6 +31,24 @@ const progress = computed(() => learning.topicProgress(props.topic))
 const isDone = computed(() => progress.value.status === 'completed')
 const sessions = computed(() => (expanded.value ? learning.sessionsForTopic(props.topic.id).slice(0, 5) : []))
 const isTimerTopic = computed(() => timer.value.status !== 'idle' && timer.value.topicId === props.topic.id)
+
+/** When this topic is next planned (from the study planner). */
+const nextPlanned = computed(() => (isDone.value ? null : learning.nextPlannedFor(props.topic.id)))
+const postponedUntil = computed(() => learning.postponedUntil(props.topic.id))
+const nextPlannedLabel = computed(() => {
+  const next = nextPlanned.value
+  if (!next) return null
+  const day = next.date === todayISO.value ? 'Today' : next.date === addDaysISO(todayISO.value, 1) ? 'Tomorrow' : formatShortDate(parseISODate(next.date))
+  const slot = next.chunk.slotId ? schedule.value.find((s) => s.id === next.chunk.slotId) : undefined
+  const part = next.chunk.parts > 1 ? ` · part ${next.chunk.part}/${next.chunk.parts}` : ''
+  return `${day}${slot ? ` ${formatTimeRange(slot.start, slot.end)}` : ''} · ${formatMinutes(next.chunk.minutes)}${part}`
+})
+
+function postpone(): void {
+  const base = nextPlanned.value?.date && nextPlanned.value.date > todayISO.value ? nextPlanned.value.date : todayISO.value
+  const result = learning.postponeTopic(props.topic.id, addDaysISO(base, 1))
+  actionError.value = result.ok ? null : result.error
+}
 
 const PRIORITY: Record<Priority, { label: string; class: string }> = {
   high: { label: 'High', class: 'text-warning' },
@@ -83,6 +103,9 @@ function remove(): void {
             </span>
             <span v-if="topic.isCustom" class="rounded border border-line px-1 text-[10px] uppercase tracking-wide">Custom</span>
             <span v-if="isTimerTopic" class="text-accent">● Timer {{ timer.status }}</span>
+            <span v-if="nextPlannedLabel" class="inline-flex items-center gap-1 text-ink-muted">
+              <CalendarClock class="size-3" aria-hidden="true" />{{ nextPlannedLabel }}
+            </span>
           </span>
         </span>
         <span class="flex shrink-0 items-center gap-2">
@@ -96,6 +119,12 @@ function remove(): void {
       <div class="sm:hidden"><TopicStatusBadge :status="progress.status" /></div>
       <p class="text-sm leading-relaxed text-ink-muted">{{ topic.description || 'No description yet.' }}</p>
 
+      <p v-if="postponedUntil" class="flex flex-wrap items-center gap-2 text-xs text-warning">
+        <CalendarArrowUp class="size-3.5" aria-hidden="true" />
+        Postponed — not planned before {{ formatShortDate(parseISODate(postponedUntil)) }}.
+        <AppButton size="sm" variant="ghost" @click="learning.clearPostpone(topic.id)"><Undo2 /> Undo</AppButton>
+      </p>
+
       <div>
         <div class="mb-1.5 flex justify-between gap-2 text-xs text-ink-faint">
           <span>Topic progress</span>
@@ -108,6 +137,7 @@ function remove(): void {
         <AppButton v-if="!isDone && timer.status === 'idle'" size="sm" @click="startTimer"><Play /> Start timer</AppButton>
         <AppButton size="sm" @click="loggingTime = !loggingTime"><History /> Log time</AppButton>
         <AppButton size="sm" @click="emit('edit', topic)"><Pencil /> Edit</AppButton>
+        <AppButton v-if="nextPlanned" size="sm" variant="ghost" @click="postpone"><CalendarArrowUp /> Postpone a day</AppButton>
         <template v-if="topic.isCustom">
           <AppButton v-if="!confirmingDelete" size="sm" variant="ghost" @click="confirmingDelete = true"><Trash2 /> Delete</AppButton>
           <span v-else class="inline-flex items-center gap-2 rounded-lg border border-red-500/30 bg-red-500/5 py-1 pl-2.5 pr-1 text-xs text-red-200">
@@ -120,6 +150,14 @@ function remove(): void {
       <p v-if="actionError" class="text-xs text-red-300" role="alert">{{ actionError }}</p>
 
       <LogTimeForm v-if="loggingTime" :topic-id="topic.id" @done="loggingTime = false" />
+
+      <details class="group rounded-lg border border-line bg-surface/60 p-3 [&_summary::-webkit-details-marker]:hidden">
+        <summary class="flex cursor-pointer list-none items-center justify-between text-xs font-medium text-ink-muted hover:text-ink">
+          Study guide · objectives, resources, exercises, interview questions
+          <ChevronDown class="size-3.5 transition-transform group-open:rotate-180" aria-hidden="true" />
+        </summary>
+        <TopicStudyGuide class="mt-3" :topic="topic" />
+      </details>
 
       <LearningNotes :topic-id="topic.id" :notes="topic.notes" />
 

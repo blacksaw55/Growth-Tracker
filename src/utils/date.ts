@@ -103,10 +103,84 @@ export function formatTimeRange(start: string, end: string): string {
   return `${samePeriod ? from.slice(0, -3) : from} – ${to}`
 }
 
-export function greetingFor(date: Date): string {
-  const hour = date.getHours()
+export function greetingFor(minutesOfDay: number): string {
+  const hour = Math.floor(minutesOfDay / 60)
   if (hour < 5) return 'Good evening'
   if (hour < 12) return 'Good morning'
   if (hour < 17) return 'Good afternoon'
   return 'Good evening'
+}
+
+// ── Time zones ──────────────────────────────────────────────────────────────
+
+/** The challenge's default time zone. */
+export const DEFAULT_TIME_ZONE = 'Asia/Kolkata'
+
+/** Time zones offered in Settings (any valid IANA zone is accepted). */
+export const COMMON_TIME_ZONES = [
+  'Asia/Kolkata',
+  'Asia/Dubai',
+  'Asia/Singapore',
+  'Europe/London',
+  'Europe/Berlin',
+  'America/New_York',
+  'America/Los_Angeles',
+  'Australia/Sydney',
+  'UTC',
+] as const
+
+const zoneFormatters = new Map<string, Intl.DateTimeFormat>()
+
+function zoneFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = zoneFormatters.get(timeZone)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+    zoneFormatters.set(timeZone, formatter)
+  }
+  return formatter
+}
+
+export function isValidTimeZone(value: unknown): value is string {
+  if (typeof value !== 'string' || !value) return false
+  try {
+    zoneFormatter(value)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function zonedParts(date: Date, timeZone: string): Record<string, string> {
+  const zone = isValidTimeZone(timeZone) ? timeZone : DEFAULT_TIME_ZONE
+  return Object.fromEntries(zoneFormatter(zone).formatToParts(date).map((p) => [p.type, p.value]))
+}
+
+/** Calendar date (`YYYY-MM-DD`) of `date` in `timeZone`. */
+export function isoDateInZone(date: Date, timeZone: string): string {
+  const p = zonedParts(date, timeZone)
+  return `${p.year}-${p.month}-${p.day}`
+}
+
+/** Minutes since midnight of `date` in `timeZone`. */
+export function minutesOfDayInZone(date: Date, timeZone: string): number {
+  const p = zonedParts(date, timeZone)
+  return (Number(p.hour) % 24) * 60 + Number(p.minute)
+}
+
+/** `addDays` for ISO date strings. */
+export function addDaysISO(iso: string, days: number): string {
+  return toISODate(addDays(parseISODate(iso), days))
+}
+
+/** Weekday (0 = Sunday) of an ISO date. */
+export function weekdayOf(iso: string): number {
+  return parseISODate(iso).getDay()
 }

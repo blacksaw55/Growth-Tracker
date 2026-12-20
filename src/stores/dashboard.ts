@@ -58,7 +58,7 @@ export const useDashboardStore = defineStore('dashboard', () => {
       status.value = 'error'
       persistError.value = describeStorageError(error)
     }
-    const cutoff = toISODate(addDays(new Date(), -LOG_RETENTION_DAYS))
+    const cutoff = toISODate(addDays(parseISODate(todayISO.value), -LOG_RETENTION_DAYS))
     for (const date of Object.keys(logs.value)) if (date < cutoff) delete logs.value[date]
 
     const autosave = createAutosave(
@@ -85,9 +85,32 @@ export const useDashboardStore = defineStore('dashboard', () => {
   const todayTemplates = computed(() => templatesFor(todayISO.value))
   const isWorkoutDay = computed(() => todayTemplates.value.isWorkoutDay)
 
+  /** Study slots show what the planner scheduled in them today. */
+  const studyDetails = computed(() => {
+    const map = new Map<string, string>()
+    for (const { chunk, topic } of learning.todayChunks) {
+      if (!chunk.slotId) continue
+      const key = `study-${chunk.slotId}`
+      const part = chunk.parts > 1 ? ` (${chunk.part}/${chunk.parts})` : ''
+      const text = `${topic.title}${part}`
+      map.set(key, map.has(key) ? `${map.get(key)} · ${text}` : text)
+    }
+    return map
+  })
+
+  function studyDetailFor(itemId: string): string | undefined {
+    const planned = studyDetails.value.get(itemId)
+    if (planned) return planned
+    if (preferences.challenge.phase === 'not-started') return undefined
+    return learning.isSkipped(todayISO.value) ? 'Skipped today' : 'Flex time · revision & interview drill'
+  }
+
   const schedule = computed<ScheduleItem[]>(() => {
     const done = new Set(logFor(todayISO.value).completedItemIds)
-    return todayTemplates.value.schedule.map((item) => ({ ...item, completed: done.has(item.id) }))
+    return todayTemplates.value.schedule.map((item) => {
+      const detail = item.category === 'learning' ? studyDetailFor(item.id) : undefined
+      return { ...item, completed: done.has(item.id), ...(detail ? { detail } : {}) }
+    })
   })
 
   const meals = computed<Meal[]>(() => {
@@ -195,7 +218,7 @@ export const useDashboardStore = defineStore('dashboard', () => {
     const workoutsPlanned = week.value.filter((d) => preferences.workoutDays.includes(parseISODate(d.date).getDay())).length
     return {
       learningMinutes: Math.round(learning.weekStudySeconds / 60),
-      learningTargetMinutes: learning.weeklyCapacityMinutes,
+      learningTargetMinutes: preferences.weeklyGoalMinutes,
       workouts: tracked.filter((day) => day.workoutCompleted).length,
       workoutsPlanned,
       dietConsistency: percent(sum((d) => d.mealsCompleted), sum((d) => d.mealsPlanned)),

@@ -9,9 +9,9 @@ import { usePreferencesStore } from '@/stores/preferences'
 import type { BarSeries } from '@/types/chart'
 import { chartTheme } from '@/utils/chartTheme'
 import { formatWeekdayLong, parseISODate } from '@/utils/date'
-import { formatDuration, formatHours, formatMinutes, percent } from '@/utils/progress'
+import { formatDuration, formatHours, formatMinutes } from '@/utils/progress'
 
-const { studyWeek, weekStudySeconds, weeklyCapacityMinutes, totalStudySeconds } = storeToRefs(useLearningStore())
+const { studyWeek, weekStudySeconds, weeklyGoal, totalStudySeconds } = storeToRefs(useLearningStore())
 
 const { challenge } = storeToRefs(usePreferencesStore())
 
@@ -59,14 +59,14 @@ function footer(index: number): string[] {
   const day = studyWeek.value[index]
   if (!day) return []
   return [
-    `Planned: ${day.plannedMinutes ? formatMinutes(day.plannedMinutes) : 'no slot'}`,
+    `Planned: ${day.plannedMinutes ? formatMinutes(day.plannedMinutes) : 'nothing'}`,
     `Studied: ${day.isFuture ? '—' : formatDuration(day.studiedSeconds)}`,
   ]
 }
 </script>
 
 <template>
-  <BaseCard title="Weekly learning hours" description="Studied (timer + logged) vs. planned study slots">
+  <BaseCard title="Weekly learning hours" description="Studied (timer + logged) vs. what the planner scheduled">
     <template #actions>
       <span class="flex items-center gap-3 text-xs text-ink-faint">
         <span class="flex items-center gap-1.5"><span class="size-2 rounded-sm bg-[#1f1f25] ring-1 ring-line-strong" aria-hidden="true" />Planned</span>
@@ -79,9 +79,9 @@ function footer(index: number): string[] {
         <p class="text-xs text-ink-muted">This week</p>
         <p class="mt-1.5">
           <span class="text-lg font-semibold tabular-nums text-ink">{{ formatHours(weekStudySeconds) }}</span>
-          <span class="ml-1 text-xs text-ink-faint">of {{ formatMinutes(weeklyCapacityMinutes) }}</span>
+          <span class="ml-1 text-xs text-ink-faint">of {{ formatMinutes(weeklyGoal.goalMinutes) }} goal</span>
         </p>
-        <ProgressBar class="mt-2.5" :value="percent(weekStudySeconds, weeklyCapacityMinutes * 60)" label="Weekly study hours vs. plan" />
+        <ProgressBar class="mt-2.5" :value="weeklyGoal.percent" label="Weekly study hours vs. goal" />
       </div>
       <div class="rounded-lg border border-line bg-surface-2/40 p-3">
         <p class="text-xs text-ink-muted">Daily average</p>

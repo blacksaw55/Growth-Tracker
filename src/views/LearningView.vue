@@ -3,6 +3,7 @@ import { Plus, SearchX } from '@lucide/vue'
 import { storeToRefs } from 'pinia'
 import { computed, ref } from 'vue'
 import AppButton from '@/components/common/AppButton.vue'
+import CollapsibleSection from '@/components/common/CollapsibleSection.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import PreviewModeBadge from '@/components/common/PreviewModeBadge.vue'
@@ -16,12 +17,30 @@ import TodayLearningCard from '@/components/learning/TodayLearningCard.vue'
 import TopicFormDialog from '@/components/learning/TopicFormDialog.vue'
 import WeeklyLearningCard from '@/components/learning/WeeklyLearningCard.vue'
 import { useLearningStore } from '@/stores/learning'
+import { usePreferencesStore } from '@/stores/preferences'
 import type { LearningFilters as Filters, LearningTopic } from '@/types/learning'
+import { formatDayMonth, parseISODate } from '@/utils/date'
+import { formatDuration, formatMinutes } from '@/utils/progress'
 
 const learning = useLearningStore()
-const { months, monthSummaries, currentMonth, currentWeek, currentMonthInfo, weeklyCapacityMinutes } = storeToRefs(learning)
+const {
+  months,
+  monthSummaries,
+  currentMonth,
+  currentWeek,
+  currentMonthInfo,
+  inBuffer,
+  weeklyCapacityMinutes,
+  overallProgress,
+  weekStudySeconds,
+  weeklyGoal,
+} = storeToRefs(learning)
+const { challenge } = storeToRefs(usePreferencesStore())
 
-const filters = ref<Filters>({ month: currentMonth.value, week: 'all', status: 'all' })
+/** Default view: just the current roadmap week (everything during the buffer days). */
+const filters = ref<Filters>(
+  inBuffer.value ? { month: 'all', week: 'all', status: 'all' } : { month: currentMonth.value, week: currentWeek.value, status: 'all' },
+)
 const filtered = computed(() => learning.filterTopics(filters.value))
 
 /** Filtered topics grouped by month → week, in roadmap order. */
@@ -41,8 +60,26 @@ const groups = computed(() => {
       monthTitle: summary?.title ?? '',
       progress: week?.progress ?? { completed: 0, total: 0, percent: 0 },
       plannedMinutes: week?.plannedMinutes ?? 0,
+      dateRange: weekRange(g.month, g.week),
     }
   })
+})
+
+function weekRange(month: number, week: number): string {
+  const { start, end } = learning.weekDateRange(month, week)
+  return `${formatDayMonth(parseISODate(start))} – ${formatDayMonth(parseISODate(end))}`
+}
+
+const plannerSummary = computed(() => {
+  const { month, week, status } = filters.value
+  const scope = month === 'all' ? 'All months' : week === 'all' ? `Month ${month}` : `Month ${month} · Week ${week}`
+  const done = filtered.value.filter((t) => t.completedAt).length
+  return `${scope}${status === 'all' ? '' : ` · ${status.replace('_', ' ')}`} · ${done}/${filtered.value.length} done`
+})
+const pageEyebrow = computed(() => {
+  if (challenge.value.phase === 'not-started') return 'Challenge not started'
+  const day = `Day ${challenge.value.currentDay} of ${challenge.value.totalDays}`
+  return inBuffer.value ? `${day} · Buffer days` : `${day} · Month ${currentMonth.value} · Week ${currentWeek.value}`
 })
 
 function selectFromRoadmap(month: number, week: number | 'all'): void {
@@ -66,70 +103,86 @@ const defaultWeek = computed(() => (filters.value.week === 'all' ? currentWeek.v
 </script>
 
 <template>
-  <div class="space-y-6 lg:space-y-8">
-    <PageHeader
-      :eyebrow="`Month ${currentMonth} · Week ${currentWeek}`"
-      title="Learning"
-      :description="`${currentMonthInfo.title} — ${currentMonthInfo.summary}`"
-    >
+  <!-- Phones: today's task → timer → compact overview → collapsible sections. Desktop keeps the Stage 2 order. -->
+  <div class="flex flex-col gap-5 lg:gap-8">
+    <PageHeader :eyebrow="pageEyebrow" title="Learning" :description="`${currentMonthInfo.title} — ${currentMonthInfo.summary}`">
       <PreviewModeBadge />
       <AppButton variant="primary" @click="openAdd"><Plus /> Add topic</AppButton>
     </PageHeader>
 
-    <LearningOverview />
+    <LearningOverview class="order-2 lg:order-none" />
 
-    <div class="grid grid-cols-1 gap-4 lg:grid-cols-3 lg:gap-6">
+    <div class="order-1 grid grid-cols-1 gap-4 lg:order-none lg:grid-cols-3 lg:gap-6">
       <TodayLearningCard context="learning" class="lg:col-span-2" />
       <StudyTimer />
     </div>
 
-    <div class="grid grid-cols-1 gap-4 lg:grid-cols-5 lg:gap-6">
-      <RoadmapTimeline
+    <div class="order-4 grid grid-cols-1 gap-5 lg:order-none lg:grid-cols-5 lg:gap-6">
+      <CollapsibleSection
         class="lg:col-span-2"
-        :selected-month="filters.month"
-        :selected-week="filters.week"
-        @select="selectFromRoadmap"
-      />
-      <LearningProgressChart class="lg:col-span-3" />
+        title="Roadmap"
+        :summary="`${overallProgress.completed}/${overallProgress.total} topics completed · day ${challenge.currentDay} of ${challenge.totalDays} elapsed`"
+        storage-key="roadmap"
+      >
+        <RoadmapTimeline :selected-month="filters.month" :selected-week="filters.week" @select="selectFromRoadmap" />
+      </CollapsibleSection>
+      <CollapsibleSection
+        class="lg:col-span-3"
+        title="Analytics"
+        :summary="`This week ${formatDuration(weekStudySeconds)} of ${formatMinutes(weeklyGoal.goalMinutes)} goal`"
+        storage-key="analytics"
+      >
+        <LearningProgressChart />
+      </CollapsibleSection>
     </div>
 
-    <section id="learning-planner" aria-labelledby="planner-heading" class="scroll-mt-20 space-y-4">
-      <div class="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 id="planner-heading" class="text-base font-semibold text-ink">Weekly planner</h2>
-          <p class="mt-0.5 text-sm text-ink-muted">Expand a topic to add notes, log time, edit or delete it.</p>
+    <CollapsibleSection
+      id="learning-planner"
+      class="order-3 scroll-mt-20 lg:order-none"
+      title="Weekly planner"
+      :summary="plannerSummary"
+      storage-key="planner"
+      open-on-mobile
+    >
+      <div class="space-y-4">
+        <LearningFilters v-model="filters" :months="months" :result-count="filtered.length" />
+
+        <div v-if="groups.length" class="space-y-4">
+          <WeeklyLearningCard
+            v-for="group in groups"
+            :key="`${group.month}-${group.week}`"
+            :month="group.month"
+            :month-title="group.monthTitle"
+            :week="group.week"
+            :topics="group.topics"
+            :progress="group.progress"
+            :planned-minutes="group.plannedMinutes"
+            :capacity-minutes="weeklyCapacityMinutes"
+            :is-current="!inBuffer && group.month === currentMonth && group.week === currentWeek"
+            :date-range="group.dateRange"
+            @edit="openEdit"
+          />
         </div>
+        <EmptyState
+          v-else
+          :icon="SearchX"
+          title="No topics match these filters"
+          :description="filters.status === 'completed' ? 'Nothing is completed here yet — finished topics will show up in this view.' : 'Try another month, week or status.'"
+        >
+          <AppButton size="sm" @click="filters = { month: 'all', week: 'all', status: 'all' }">Clear filters</AppButton>
+          <AppButton size="sm" variant="ghost" @click="openAdd"><Plus /> Add topic</AppButton>
+        </EmptyState>
       </div>
+    </CollapsibleSection>
 
-      <LearningFilters v-model="filters" :months="months" :result-count="filtered.length" />
-
-      <div v-if="groups.length" class="space-y-4">
-        <WeeklyLearningCard
-          v-for="group in groups"
-          :key="`${group.month}-${group.week}`"
-          :month="group.month"
-          :month-title="group.monthTitle"
-          :week="group.week"
-          :topics="group.topics"
-          :progress="group.progress"
-          :planned-minutes="group.plannedMinutes"
-          :capacity-minutes="weeklyCapacityMinutes"
-          :is-current="group.month === currentMonth && group.week === currentWeek"
-          @edit="openEdit"
-        />
-      </div>
-      <EmptyState
-        v-else
-        :icon="SearchX"
-        title="No topics match these filters"
-        :description="filters.status === 'completed' ? 'Nothing is completed here yet — finished topics will show up in this view.' : 'Try another month, week or status.'"
-      >
-        <AppButton size="sm" @click="filters = { month: 'all', week: 'all', status: 'all' }">Clear filters</AppButton>
-        <AppButton size="sm" variant="ghost" @click="openAdd"><Plus /> Add topic</AppButton>
-      </EmptyState>
-    </section>
-
-    <StudyScheduleCard />
+    <CollapsibleSection
+      class="order-5 lg:order-none"
+      title="Study schedule"
+      :summary="`${formatMinutes(weeklyCapacityMinutes)} of study slots per week`"
+      storage-key="schedule"
+    >
+      <StudyScheduleCard />
+    </CollapsibleSection>
 
     <TopicFormDialog
       :open="dialogOpen"

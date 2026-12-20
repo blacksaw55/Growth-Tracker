@@ -16,6 +16,11 @@ export interface LocalStorageRepositoryOptions<T> {
   version: number
   /** Runtime check for data read back from storage. */
   validate: (data: unknown) => data is T
+  /**
+   * Upgrades data saved by an older version (`fromVersion` < `version`).
+   * Return `null` if it cannot be upgraded. The original is backed up first.
+   */
+  migrate?: (data: unknown, fromVersion: number) => unknown
 }
 
 function storage(): Storage {
@@ -37,6 +42,19 @@ function storage(): Storage {
 export function createLocalStorageRepository<T>(options: LocalStorageRepositoryOptions<T>): Repository<T> {
   const storageKey = `${KEY_PREFIX}${options.key}`
 
+  /** Keeps only the 3 newest backups of this key so upgrades never fill the quota. */
+  function pruneBackups(): void {
+    try {
+      const prefix = `${storageKey}:backup:`
+      const keys = Object.keys(storage())
+        .filter((k) => k.startsWith(prefix))
+        .sort((a, b) => Number(b.slice(prefix.length)) - Number(a.slice(prefix.length)))
+      for (const key of keys.slice(3)) storage().removeItem(key)
+    } catch {
+      // best effort
+    }
+  }
+
   function backup(raw: string, reason: string): void {
     console.warn(`[storage] ${storageKey}: ${reason}. A backup copy was kept.`)
     try {
@@ -44,6 +62,7 @@ export function createLocalStorageRepository<T>(options: LocalStorageRepositoryO
     } catch {
       // Backup is best effort (e.g. quota exceeded).
     }
+    pruneBackups()
   }
 
   return {
@@ -59,15 +78,27 @@ export function createLocalStorageRepository<T>(options: LocalStorageRepositoryO
         return null
       }
 
-      if (!isRecord(parsed) || parsed.version !== options.version) {
+      if (!isRecord(parsed) || typeof parsed.version !== 'number' || parsed.version > options.version) {
         backup(raw, 'stored data has an unknown version')
         return null
       }
-      if (!options.validate(parsed.data)) {
+
+      let data: unknown = parsed.data
+      if (parsed.version < options.version) {
+        if (!options.migrate) {
+          backup(raw, `stored data is version ${parsed.version} and cannot be upgraded`)
+          return null
+        }
+        // Keep the pre-upgrade copy, then upgrade in memory; the next save writes the new version.
+        backup(raw, `upgrading stored data from version ${parsed.version} to ${options.version}`)
+        data = options.migrate(parsed.data, parsed.version)
+      }
+
+      if (!options.validate(data)) {
         backup(raw, 'stored data failed validation')
         return null
       }
-      return parsed.data
+      return data
     },
 
     save(value) {
@@ -84,6 +115,16 @@ export function createLocalStorageRepository<T>(options: LocalStorageRepositoryO
 
     async clear() {
       storage().removeItem(storageKey)
+    },
+
+    subscribe(listener) {
+      if (typeof window === 'undefined') return () => {}
+      // `storage` events fire only in *other* tabs of the same origin.
+      const onStorage = (event: StorageEvent) => {
+        if (event.key === storageKey && event.newValue !== null) listener()
+      }
+      window.addEventListener('storage', onStorage)
+      return () => window.removeEventListener('storage', onStorage)
     },
   }
 }

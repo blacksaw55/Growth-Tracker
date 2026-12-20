@@ -16,6 +16,30 @@ export const LEARNING_MONTHS: readonly LearningMonth[] = [
 
 export const WEEKS_PER_MONTH = 4
 
+/** 4 months × 4 weeks of 7 days: the core roadmap. Remaining challenge days are the buffer. */
+export const CORE_ROADMAP_WEEKS = LEARNING_MONTHS.length * WEEKS_PER_MONTH
+export const CORE_ROADMAP_DAYS = CORE_ROADMAP_WEEKS * 7
+
+/** 0-based roadmap week index of a topic (Month 2 Week 1 → 4). */
+export function roadmapWeekIndex(month: number, week: number): number {
+  return (month - 1) * WEEKS_PER_MONTH + (week - 1)
+}
+
+/**
+ * What the buffer days after the core weeks are for (days 113–120 by default).
+ * Unfinished topics are carried into the buffer first; free time goes here.
+ */
+export const BUFFER_ACTIVITIES: readonly { title: string; description: string }[] = [
+  { title: 'Revision: JavaScript + TypeScript', description: 'Re-read your Month 1 notes, redo two exercises from memory and answer the week drills out loud.' },
+  { title: 'Revision: React + TypeScript', description: 'Rebuild one hook and one component from your Month 2 notes without looking; review the interview questions.' },
+  { title: 'Revision: Backend', description: 'Walk through your API, data model and auth flow; redo one SQL query and one middleware from memory.' },
+  { title: 'Catch-up', description: 'Finish any unfinished topic or exercise. If nothing is left, polish the weakest topic from your notes.' },
+  { title: 'Project completion', description: 'Close the final project: README, deployment, screenshots and a short demo recording.' },
+  { title: 'Mock interview: JavaScript + React', description: '45 min timed: 2 JS questions, 1 React question, 1 coding problem; note what to improve.' },
+  { title: 'Mock interview: Backend + system design', description: '45 min timed: API and database design, caching, and one DSA problem.' },
+  { title: 'Mock interview: projects + review', description: 'Explain your two best projects (STAR), then review the whole challenge and plan what comes next.' },
+]
+
 type SeedTopic = readonly [slug: string, title: string, minutes: number, priority: Priority, description: string]
 
 const ROADMAP: Record<number, Record<number, readonly SeedTopic[]>> = {

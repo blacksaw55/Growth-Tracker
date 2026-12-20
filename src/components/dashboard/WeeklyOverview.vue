@@ -22,7 +22,7 @@ const stats = computed(() => {
     {
       label: 'Learning hours',
       value: formatMinutes(s.learningMinutes),
-      detail: `of ${formatMinutes(s.learningTargetMinutes)} planned`,
+      detail: `of ${formatMinutes(s.learningTargetMinutes)} weekly goal`,
       progress: percent(s.learningMinutes, s.learningTargetMinutes),
     },
     {

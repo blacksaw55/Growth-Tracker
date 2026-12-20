@@ -12,8 +12,10 @@ withDefaults(
     /** 0–100. Omit to hide the bar. */
     progress?: number
     tone?: 'accent' | 'success'
+    /** Extra classes for the value, e.g. a status colour. */
+    valueClass?: string
   }>(),
-  { tone: 'accent', progress: undefined, suffix: undefined },
+  { tone: 'accent', progress: undefined, suffix: undefined, valueClass: undefined },
 )
 </script>
 
@@ -31,7 +33,7 @@ withDefaults(
     </div>
 
     <p class="mt-3 flex flex-wrap items-baseline gap-x-1.5">
-      <span class="text-2xl font-semibold tracking-tight tabular-nums text-ink">{{ value }}</span>
+      <span class="text-2xl font-semibold tracking-tight tabular-nums" :class="valueClass ?? 'text-ink'">{{ value }}</span>
       <span v-if="suffix" class="text-sm text-ink-faint">{{ suffix }}</span>
     </p>
     <p class="mt-1 text-xs text-ink-faint">{{ hint }}</p>

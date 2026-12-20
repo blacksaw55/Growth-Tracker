@@ -5,7 +5,8 @@ A personal productivity app for a **120-day career and fitness journey**: daily 
 | Stage | Scope | Status |
 | --- | --- | --- |
 | 1 | Foundation, dashboard UI, responsive layout, database design | ✅ |
-| 2 | Learning management module, local persistence, dashboard data fixes | ✅ (this version) |
+| 2 | Learning management module, local persistence, dashboard data fixes | ✅ |
+| 2.1 | Study planner, study guides, interview drills, challenge settings, mobile UX | ✅ (this version) |
 | 3 | Supabase auth and sync (see the roadmap below) | next |
 
 > **Preview mode.** There is no sign-in yet. All data is saved in **this browser's localStorage**. A small "Preview mode" marker in the header says so. Clearing site data resets the app.
@@ -98,6 +99,46 @@ The app uses HTML5 history routing (`/learning`, `/settings` …). When you depl
 
   The total is 12 h per week. The editor checks times, names and overlaps, and has *Reset to default*.
 
+### Stage 2.1: less deciding, more doing
+- **Study planner** (`src/services/planner.ts`, pure functions with no Vue code):
+  - **Filling days:** it fills each day's study slots in roadmap order and never plans more than a day's slots.
+  - **Splitting:** large topics are split across days ("part 2 of 3"); pieces shorter than 15 min are never created.
+  - **Roadmap weeks:** a topic is never planned before its roadmap week, so spare time in a week becomes flex time (catch-up, revision, interview drill).
+  - **Today stays fixed:** today's plan is *pinned* when the day starts, so studying or finishing a topic doesn't reshuffle the day.
+  - **Missed work:** anything missed is carried forward and marked "Carried over from …"; it is never marked complete for you.
+  - **Rescheduling:** *Move to tomorrow* (postpone a topic) and *Skip today* each have an undo.
+  - **Today and tomorrow:** the Today's task card shows today's blocks and tomorrow's plan (or the next study day).
+  - **Planned vs actual:** planned time (from estimates) and actual time (from sessions) are tracked separately.
+  - **Plan outlook:** shows *On track*, *Using buffer* or *Behind*.
+- **Session split:** each block is split into concept / practical / interview / revision. A 90-min study slot is 25 / 35 / 20 / 10; other lengths scale (rounded to 5 min), and revision, project and review slots lean towards their purpose.
+- **Study guides** (`src/data/guides/month1–4.ts`): every seeded topic has objectives, concepts, resources, exercises, interview questions, an expected outcome and completion criteria.
+  - **Resources:** official docs only (MDN, TypeScript Handbook, react.dev, nodejs.org, PostgreSQL, OWASP, RFCs and so on).
+  - **Link check:** every non-LeetCode URL was checked and resolves. LeetCode blocks automated checks, so its 16 problem links use the canonical problem slugs.
+- **Interview drills:** each of the 16 weeks has a small drill done inside the interview part of each session (no extra time). It includes:
+  - JavaScript or framework questions
+  - a "build it without libraries" coding problem
+  - a DSA fundamental that gets harder week by week (arrays → hashing → two pointers → … → graphs → DP)
+  - project-explanation practice
+- **Challenge settings** (Settings page):
+  - start date
+  - length (default 120 days; minimum 112, the 16 core weeks)
+  - time zone (default **Asia/Kolkata**; "today" is always the date in this zone)
+  - weekly study-hours goal (capped at the schedule's slot hours)
+  - topics per week
+  - the study schedule editor
+- **Phases:**
+  - **Core:** days 1–112 are the 16 core weeks.
+  - **Buffer:** days 113–120 are buffer days for catch-up, revision, project completion and mock interviews.
+  - **Elapsed vs completed:** challenge days *elapsed* and topics *completed* are shown as separate numbers.
+- **Mobile:**
+  - **Order:** Today's task and the timer come first, followed by a single compact overview panel.
+  - **Collapsible sections:** the planner (current week only by default), roadmap, analytics and schedule collapse. On phones only the planner starts open. Desktop keeps the Stage 2 layout.
+- **Data safety:**
+  - **Upgrades:** stored data is upgraded from version 1 to 2 automatically. A backup copy is kept, and nothing you entered is dropped.
+  - **Duplicate sessions:** a timer run saves exactly one session (its id comes from the start time), and a double-clicked manual log is refused.
+  - **Forgotten timers:** they are capped at 10 h.
+  - **Multiple tabs:** a second open tab picks up the other tab's changes instead of overwriting them.
+
 ### Roadmap content
 66 seeded topics: **M1** JavaScript + TypeScript · **M2** React + TypeScript · **M3** Backend Development · **M4** Full Stack + AI. Each week's estimates fit within 12 h; the largest week, M4 W4, is exactly 12 h. The topics live in `src/data/learningRoadmap.ts`.
 
@@ -147,8 +188,8 @@ UI components ──► Pinia stores ──► Repository<T> (interface) ──�
 
 | Store | Persisted key | Holds |
 | --- | --- | --- |
-| `preferences` | `preferences` | name, challenge start date and length, weights, calorie and protein targets, gym days |
-| `learning` | `learning` | topics, study sessions, study slots, timer state, today's-task pins |
+| `preferences` (v2) | `preferences` | name, challenge start date, length and time zone, weekly goals, weights, calorie and protein targets, gym days |
+| `learning` (v2) | `learning` | topics, study sessions, study slots, timer state, pinned daily plans (60 days), skipped days, postponed topics |
 | `dashboard` | `daily-log` | per-date ticked schedule items and meals (kept for 400 days) |
 
 ### How the dashboard and the Learning page stay in sync
@@ -250,6 +291,15 @@ npx supabase db push
 5. **Capacity:** add a 120-minute topic to Month 1 Week 4. It is rejected (13 h 30 min > 12 h) with the maximum that fits (30 min).
 6. **Filters:** month, week and status, including *Completed* and the empty state.
 7. **Responsive:** check 390 px (bottom nav, stacked cards), 768 px and desktop. There should be no horizontal scrolling.
+8. **Rescheduling (2.1):**
+   - Click *Move to tomorrow*: the topic moves and today fills with the next one.
+   - Click *Skip today*, then *Undo skip*.
+   - Missed days show "Carried over from …" and nothing is auto-completed.
+9. **Settings (2.1):**
+   - A weekly goal above the slot hours is rejected.
+   - Changing the start date updates the challenge day, the roadmap dates and the plan.
+   - The changes survive a refresh.
+10. **Planner unit checks:** the scenarios behind them are listed in the Stage 2.1 notes. They are a scratch script, not part of the repository.
 
 ---
 

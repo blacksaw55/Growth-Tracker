@@ -5,18 +5,18 @@ import { computed } from 'vue'
 import AppBadge from '@/components/common/AppBadge.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
 import ProgressBar from '@/components/common/ProgressBar.vue'
-import { useNow } from '@/composables/useNow'
+import { nowMinutes, useNow } from '@/composables/useNow'
 import { useDashboardStore } from '@/stores/dashboard'
 import { toMinutes } from '@/utils/date'
 import ScheduleItemRow from './ScheduleItemRow.vue'
 
 const store = useDashboardStore()
 const { schedule, scheduleProgress, isWorkoutDay } = storeToRefs(store)
-const now = useNow()
+useNow()
 
 /** The block we are currently in: the last item that has started, unless it has an end time that has passed. */
 const currentItemId = computed(() => {
-  const minutes = now.value.getHours() * 60 + now.value.getMinutes()
+  const minutes = nowMinutes.value
   const current = schedule.value.filter((item) => toMinutes(item.time) <= minutes).at(-1)
   if (!current || (current.until && toMinutes(current.until) <= minutes)) return null
   return current.id

@@ -1,12 +1,26 @@
 import { computed, getCurrentScope, onScopeDispose, readonly, ref, type Ref } from 'vue'
-import { toISODate } from '@/utils/date'
+import { DEFAULT_TIME_ZONE, isoDateInZone, minutesOfDayInZone } from '@/utils/date'
 
 const now = ref(new Date())
 let subscribers = 0
 let timer: ReturnType<typeof setInterval> | undefined
 
-/** Today's local date (`YYYY-MM-DD`). Rolls over at midnight while anything uses `useNow()`. */
-export const todayISO = computed(() => toISODate(now.value))
+/**
+ * The challenge's time zone (default Asia/Kolkata). Set by the preferences
+ * store; every "today" in the app is the calendar date in this zone.
+ */
+export const timeZone = ref<string>(DEFAULT_TIME_ZONE)
+
+/** Today's date (`YYYY-MM-DD`) in the challenge time zone. Rolls over at midnight while anything uses `useNow()`. */
+export const todayISO = computed(() => isoDateInZone(now.value, timeZone.value))
+
+/** Minutes since midnight, in the challenge time zone. */
+export const nowMinutes = computed(() => minutesOfDayInZone(now.value, timeZone.value))
+
+/** Calendar date (`YYYY-MM-DD`) of an instant, in the challenge time zone. */
+export function dateInChallengeZone(instant: Date | string | number): string {
+  return isoDateInZone(new Date(instant), timeZone.value)
+}
 
 /**
  * Shared, reactive "current time" ticking every 30 s.

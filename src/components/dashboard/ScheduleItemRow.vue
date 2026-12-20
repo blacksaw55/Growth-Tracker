@@ -52,11 +52,14 @@ const CATEGORY_ICON: Record<ScheduleCategory, Component> = {
       </span>
 
       <span class="flex min-w-0 flex-1 items-center gap-2">
-        <span
-          class="truncate text-sm transition-colors"
-          :class="item.completed ? 'text-ink-faint line-through decoration-ink-faint/60' : 'text-ink'"
-        >
-          {{ item.title }}
+        <span class="min-w-0">
+          <span
+            class="block truncate text-sm transition-colors"
+            :class="item.completed ? 'text-ink-faint line-through decoration-ink-faint/60' : 'text-ink'"
+          >
+            {{ item.title }}
+          </span>
+          <span v-if="item.detail" class="block truncate text-xs text-ink-faint">{{ item.detail }}</span>
         </span>
         <span v-if="item.until" class="hidden shrink-0 text-xs text-ink-faint sm:inline">
           until {{ formatTime(item.until) }}
