@@ -3,22 +3,11 @@
  * Thin, reusable Chart.js bar chart themed for the dark UI.
  * Creates the chart on mount, patches data reactively, destroys on unmount.
  */
-import {
-  BarController,
-  BarElement,
-  CategoryScale,
-  Chart,
-  LinearScale,
-  Tooltip,
-  type ChartConfiguration,
-  type ChartDataset,
-} from 'chart.js'
+import type { Chart, ChartConfiguration, ChartDataset } from 'chart.js'
 import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
 import type { BarSeries } from '@/types/chart'
 import { chartTheme } from '@/utils/chartTheme'
-
-Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip)
-Chart.defaults.font.family = chartTheme.fontFamily
+import { loadChart } from '@/utils/loadChart'
 
 type Data = (number | null)[]
 
@@ -114,10 +103,14 @@ function buildConfig(reduceMotion: boolean): ChartConfiguration<'bar', Data, str
   }
 }
 
-onMounted(() => {
-  if (!canvas.value) return
+let unmounted = false
+
+onMounted(async () => {
+  // Chart.js is loaded on first use, so it stays out of the main bundle.
+  const ChartJs = await loadChart()
+  if (unmounted || !canvas.value) return
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  chart = new Chart(canvas.value, buildConfig(reduceMotion))
+  chart = new ChartJs(canvas.value, buildConfig(reduceMotion))
 })
 
 watch(
@@ -133,6 +126,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  unmounted = true
   chart?.destroy()
   chart = null
 })

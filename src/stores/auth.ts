@@ -1,0 +1,272 @@
+import type { AuthError, Session, User } from '@supabase/supabase-js'
+import { defineStore } from 'pinia'
+import { computed, ref, shallowRef } from 'vue'
+import type { DataSummary } from '@/services/cloud/accountSetup'
+import { cloudConfig } from '@/services/cloud/config'
+import { getSupabase, type AppSupabaseClient } from '@/services/cloud/supabase'
+import { accountNamespace, KEY_PREFIX, setStorageNamespace } from '@/services/persistence'
+import type { ActionResult } from '@/types/common'
+import { useSyncStore } from './sync'
+
+export type AuthMode = 'preview' | 'account'
+
+/** Why the user is on the sign-in page after a reload (shown once). */
+const NOTICE_KEY = `${KEY_PREFIX}auth-notice`
+/** Per account and device: "don't ask again about importing this device's preview data". */
+export const deviceDecisionKey = (userId: string) => `${KEY_PREFIX}device-decision:${userId}`
+
+export const PASSWORD_MIN = 8
+
+/** Plain-language messages for Supabase Auth errors. */
+export function friendlyAuthError(error: AuthError | Error | { message?: string } | null | undefined): string {
+  const message = (error?.message ?? '').toLowerCase()
+  if (!message) return 'Something went wrong. Please try again.'
+  if (message.includes('invalid login credentials')) return 'That email and password don’t match. Check them, or reset your password.'
+  if (message.includes('email not confirmed')) return 'Please confirm your email first — open the link we sent you. You can resend it below.'
+  if (message.includes('already registered') || message.includes('already been registered')) return 'An account with this email already exists. Sign in instead, or reset your password.'
+  if (message.includes('password should be') || message.includes('weak password')) return `Choose a stronger password: at least ${PASSWORD_MIN} characters with letters and numbers.`
+  if (message.includes('rate limit') || message.includes('too many') || message.includes('security purposes')) return 'Too many attempts. Wait a minute and try again.'
+  if (message.includes('expired') || message.includes('invalid') && message.includes('link')) return 'This link has expired or was already used. Request a new one.'
+  if (message.includes('same as the old') || message.includes('should be different')) return 'Choose a password you haven’t used for this account.'
+  if (message.includes('failed to fetch') || message.includes('network')) return 'Can’t reach the server. Check your connection and try again.'
+  if (message.includes('provider is not enabled') || message.includes('unsupported provider')) return 'Google sign-in isn’t enabled for this project yet (see README › Google sign-in).'
+  return error?.message ?? 'Something went wrong. Please try again.'
+}
+
+const redirect = (path: string) => `${window.location.origin}${path}`
+
+/**
+ * Sign-in state and the start-up decision between Preview mode (data in
+ * this browser) and an account (data synced through Supabase).
+ *
+ * Signing in, out or switching accounts reloads the page: every store then
+ * starts fresh from that account's own storage, so one account's data can
+ * never appear for another, not even for a moment.
+ */
+export const useAuthStore = defineStore('auth', () => {
+  const configured = cloudConfig.configured
+  const ready = ref(false)
+  const mode = ref<AuthMode>('preview')
+  const user = shallowRef<User | null>(null)
+  const session = shallowRef<Session | null>(null)
+  const recovery = ref(false)
+  /** Account has no tracker data yet, or this device's preview data hasn't been offered for import. */
+  const needsSetup = ref<null | { initialized: boolean; source: string | null; hasRows: boolean; cloud: DataSummary }>(null)
+  const notice = ref<string | null>(null)
+  /** The account's state couldn't be confirmed (offline, expired session, server error): nothing loads or writes. */
+  const setupError = ref<null | { reason: 'offline' | 'auth' | 'error'; message: string }>(null)
+  let client: AppSupabaseClient | null = null
+  let readyPromise: Promise<void> | null = null
+
+  const provider = computed(() => (user.value?.app_metadata?.provider as string | undefined) ?? 'email')
+  const displayName = computed(() => (user.value?.user_metadata?.full_name as string | undefined) ?? user.value?.email?.split('@')[0] ?? '')
+
+  function takeNotice(): void {
+    try {
+      notice.value = sessionStorage.getItem(NOTICE_KEY)
+      sessionStorage.removeItem(NOTICE_KEY)
+    } catch {
+      notice.value = null
+    }
+  }
+
+  function reloadAs(message: string | null, path = '/'): void {
+    try {
+      if (message) sessionStorage.setItem(NOTICE_KEY, message)
+    } catch {
+      // ignore
+    }
+    window.location.assign(path)
+  }
+
+  /**
+   * Runs once at start-up, before any data store loads: restores the
+   * session (refreshing it if needed), handles email / OAuth links, and
+   * points storage at the right account.
+   */
+  function init(): Promise<void> {
+    readyPromise ??= (async () => {
+      takeNotice()
+      if (!configured) {
+        ready.value = true
+        return
+      }
+      try {
+        client = await getSupabase()
+        const { data, error } = await client.auth.getSession()
+        if (error) notice.value = friendlyAuthError(error)
+        session.value = data.session
+        user.value = data.session?.user ?? null
+        const bootUserId = user.value?.id ?? null
+
+        client.auth.onAuthStateChange((event, next) => {
+          session.value = next
+          if (event === 'PASSWORD_RECOVERY') recovery.value = true
+          const nextId = next?.user?.id ?? null
+          if (event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') user.value = next?.user ?? user.value
+          // Signed in, out, or as someone else: restart in the right storage.
+          if (nextId !== bootUserId && event !== 'INITIAL_SESSION') {
+            if (event === 'SIGNED_OUT' && bootUserId) reloadAs('You were signed out. Your changes on this device are kept and sync when you sign in again.', '/auth/login')
+            else if (nextId) reloadAs(null, recovery.value ? '/auth/reset' : window.location.pathname.startsWith('/auth/') ? '/' : window.location.pathname)
+            else reloadAs(null, '/')
+          }
+        })
+
+        if (user.value) {
+          mode.value = 'account'
+          setStorageNamespace(accountNamespace(user.value.id))
+          useSyncStore().activate(user.value.id, client)
+          await checkSetup()
+        }
+      } catch (error) {
+        notice.value = friendlyAuthError(error as Error)
+        // Signed in but the account couldn't be checked: stay locked (no loading, no writing).
+        if (mode.value === 'account') setupError.value = { reason: 'error', message: friendlyAuthError(error as Error) }
+      } finally {
+        ready.value = true
+      }
+    })()
+    return readyPromise
+  }
+
+  /** Decides whether the welcome / import screen is needed for this account on this device. */
+  async function checkSetup(): Promise<void> {
+    if (!client || !user.value) return
+    const sync = useSyncStore()
+    // Locked until confirmed: no store may sync or seed while this is unknown.
+    sync.setupPending = true
+    const [{ decideSetup }, { createSupabaseTransport }] = await Promise.all([import('@/services/cloud/accountSetup'), import('@/services/cloud/supabaseTransport')])
+    let decided = false
+    try {
+      decided = localStorage.getItem(deviceDecisionKey(user.value.id)) !== null
+    } catch {
+      decided = false
+    }
+    const previewDataOnDevice = Object.keys(localStorage).some((k) => /^my-growth-tracker:(preferences|learning|fitness|nutrition|weight|daily-log)$/.test(k))
+    const decision = await decideSetup(createSupabaseTransport(client), { previewDataOnDevice, decided })
+    needsSetup.value = decision.kind === 'needs-setup' ? { initialized: decision.initialized, source: decision.source, hasRows: decision.hasRows, cloud: decision.cloud } : null
+    setupError.value = decision.kind === 'unknown' ? { reason: decision.reason, message: decision.message } : null
+    sync.setupPending = decision.kind !== 'ready'
+  }
+
+  async function withClient<T>(fn: (c: AppSupabaseClient) => Promise<T>): Promise<T> {
+    if (!configured) throw new Error('Accounts aren’t set up for this app yet (see README › Supabase setup).')
+    client ??= await getSupabase()
+    return fn(client)
+  }
+
+  async function signUp(input: { name: string; email: string; password: string }): Promise<ActionResult & { needsConfirmation?: boolean }> {
+    try {
+      return await withClient(async (c) => {
+        const { data, error } = await c.auth.signUp({
+          email: input.email.trim(),
+          password: input.password,
+          options: { data: { full_name: input.name.trim() }, emailRedirectTo: redirect('/auth/callback') },
+        })
+        if (error) return { ok: false, error: friendlyAuthError(error) }
+        // With email confirmation on, there's no session until the link is opened.
+        // Supabase returns a user without identities when the email is already registered.
+        if (data.user && data.user.identities && data.user.identities.length === 0) return { ok: false, error: friendlyAuthError({ message: 'already registered' }) }
+        return { ok: true, needsConfirmation: !data.session }
+      })
+    } catch (error) {
+      return { ok: false, error: friendlyAuthError(error as Error) }
+    }
+  }
+
+  async function signIn(email: string, password: string): Promise<ActionResult> {
+    try {
+      return await withClient(async (c) => {
+        const { error } = await c.auth.signInWithPassword({ email: email.trim(), password })
+        // Success reloads the app through onAuthStateChange.
+        return error ? { ok: false, error: friendlyAuthError(error) } : { ok: true }
+      })
+    } catch (error) {
+      return { ok: false, error: friendlyAuthError(error as Error) }
+    }
+  }
+
+  async function signInWithGoogle(): Promise<ActionResult> {
+    try {
+      return await withClient(async (c) => {
+        const { error } = await c.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: redirect('/auth/callback') } })
+        return error ? { ok: false, error: friendlyAuthError(error) } : { ok: true }
+      })
+    } catch (error) {
+      return { ok: false, error: friendlyAuthError(error as Error) }
+    }
+  }
+
+  async function resendConfirmation(email: string): Promise<ActionResult> {
+    try {
+      return await withClient(async (c) => {
+        const { error } = await c.auth.resend({ type: 'signup', email: email.trim(), options: { emailRedirectTo: redirect('/auth/callback') } })
+        return error ? { ok: false, error: friendlyAuthError(error) } : { ok: true }
+      })
+    } catch (error) {
+      return { ok: false, error: friendlyAuthError(error as Error) }
+    }
+  }
+
+  async function sendPasswordReset(email: string): Promise<ActionResult> {
+    try {
+      return await withClient(async (c) => {
+        const { error } = await c.auth.resetPasswordForEmail(email.trim(), { redirectTo: redirect('/auth/reset') })
+        return error ? { ok: false, error: friendlyAuthError(error) } : { ok: true }
+      })
+    } catch (error) {
+      return { ok: false, error: friendlyAuthError(error as Error) }
+    }
+  }
+
+  async function updatePassword(password: string): Promise<ActionResult> {
+    try {
+      return await withClient(async (c) => {
+        const { error } = await c.auth.updateUser({ password })
+        if (error) return { ok: false, error: friendlyAuthError(error) }
+        recovery.value = false
+        return { ok: true }
+      })
+    } catch (error) {
+      return { ok: false, error: friendlyAuthError(error as Error) }
+    }
+  }
+
+  /** Sends pending changes first (if online), then signs out and reloads into Preview mode. */
+  async function signOut(): Promise<void> {
+    const sync = useSyncStore()
+    try {
+      await Promise.race([sync.flushAll(), new Promise((r) => setTimeout(r, 4000))])
+    } catch {
+      // Pending changes stay on this device for this account and sync at the next sign-in.
+    }
+    await sync.deactivate()
+    if (client) await client.auth.signOut({ scope: 'local' })
+    reloadAs(null, '/')
+  }
+
+  return {
+    configured,
+    ready,
+    mode,
+    user,
+    session,
+    provider,
+    displayName,
+    recovery,
+    needsSetup,
+    setupError,
+    notice,
+    init,
+    whenReady: () => init(),
+    checkSetup,
+    signUp,
+    signIn,
+    signInWithGoogle,
+    resendConfirmation,
+    sendPasswordReset,
+    updatePassword,
+    signOut,
+    client: () => client,
+  }
+})

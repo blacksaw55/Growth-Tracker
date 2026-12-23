@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { Dumbbell, Moon } from '@lucide/vue'
+import { Dumbbell, Footprints, Moon } from '@lucide/vue'
 import { storeToRefs } from 'pinia'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import AppBadge from '@/components/common/AppBadge.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
 import ProgressBar from '@/components/common/ProgressBar.vue'
@@ -11,8 +11,14 @@ import { toMinutes } from '@/utils/date'
 import ScheduleItemRow from './ScheduleItemRow.vue'
 
 const store = useDashboardStore()
-const { schedule, scheduleProgress, isWorkoutDay } = storeToRefs(store)
+const { schedule, scheduleProgress, dayKind } = storeToRefs(store)
 useNow()
+const error = ref<string | null>(null)
+
+function toggle(id: string, completed: boolean): void {
+  const result = store.setScheduleItemCompleted(id, completed)
+  error.value = result.ok ? null : result.error
+}
 
 /** The block we are currently in: the last item that has started, unless it has an end time that has passed. */
 const currentItemId = computed(() => {
@@ -26,10 +32,11 @@ const currentItemId = computed(() => {
 <template>
   <BaseCard title="Today’s schedule" :description="`${scheduleProgress.completed} of ${scheduleProgress.total} activities done`">
     <template #actions>
-      <AppBadge :tone="isWorkoutDay ? 'accent' : 'neutral'">
-        <Dumbbell v-if="isWorkoutDay" />
+      <AppBadge :tone="dayKind === 'workout' ? 'accent' : 'neutral'">
+        <Dumbbell v-if="dayKind === 'workout'" />
+        <Footprints v-else-if="dayKind === 'recovery'" />
         <Moon v-else />
-        {{ isWorkoutDay ? 'Gym day' : 'Rest day' }}
+        {{ dayKind === 'workout' ? 'Gym day' : dayKind === 'recovery' ? 'Recovery day' : 'Rest day' }}
       </AppBadge>
     </template>
 
@@ -45,8 +52,10 @@ const currentItemId = computed(() => {
         :item="item"
         :is-current="item.id === currentItemId"
         :is-last="index === schedule.length - 1"
-        @toggle="store.setScheduleItemCompleted(item.id, $event)"
+        @toggle="toggle(item.id, $event)"
       />
     </ol>
+    <p v-if="error" class="mt-2 text-xs text-red-300" role="alert">{{ error }}</p>
+    <p class="mt-3 text-[11px] text-ink-faint">Gym and meal ticks are the same as on Fitness &amp; Diet. Optional items don’t lower the percentage.</p>
   </BaseCard>
 </template>

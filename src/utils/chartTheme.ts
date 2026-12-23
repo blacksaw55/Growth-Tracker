@@ -2,6 +2,8 @@
 export const chartTheme = {
   accent: '#7c84f6',
   accentMuted: 'rgba(124, 132, 246, 0.38)',
+  success: '#4cc38a',
+  muted: '#71717a',
   grid: '#1f1f25',
   tick: '#71717a',
   tooltipBg: '#16161a',

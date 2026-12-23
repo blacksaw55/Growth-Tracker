@@ -6,6 +6,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import { TOPIC_LIMITS, useLearningStore } from '@/stores/learning'
 import type { LearningTopic, Priority, TopicInput } from '@/types/learning'
 import { formatMinutes } from '@/utils/progress'
+import { emptyGuideForm, formToGuide, GUIDE_LIMITS, guideToForm, type GuideForm } from '@/utils/topicGuide'
 
 /** Add a custom topic, or edit any topic. */
 const props = defineProps<{
@@ -25,6 +26,20 @@ const error = ref<string | null>(null)
 const formId = useId()
 const ids = { title: useId(), description: useId(), month: useId(), week: useId(), minutes: useId(), priority: useId() }
 
+/** New topics and custom topics get a study-guide section; roadmap topics keep their built-in guide. */
+const editsGuide = computed(() => !props.topic || props.topic.isCustom)
+const guideForm = reactive<GuideForm>(emptyGuideForm())
+const GUIDE_FIELDS: { key: keyof GuideForm; label: string; hint: string; rows: number; required?: boolean }[] = [
+  { key: 'objectives', label: 'Learning objectives', hint: 'One per line — what you will be able to do.', rows: 3, required: true },
+  { key: 'concepts', label: 'Concepts to understand', hint: 'One per line.', rows: 2 },
+  { key: 'resources', label: 'Resources', hint: 'One per line: “Title | https://…” or just the link. Prefer official docs.', rows: 3 },
+  { key: 'exercises', label: 'Practical exercises', hint: 'One per line.', rows: 3 },
+  { key: 'interviewQuestions', label: 'Interview questions', hint: 'One per line.', rows: 2 },
+  { key: 'outcome', label: 'Expected outcome', hint: 'One or two sentences.', rows: 2 },
+  { key: 'completionCriteria', label: 'Done when', hint: 'One per line — how you know the topic is complete.', rows: 2, required: true },
+]
+const guideIds = Object.fromEntries(GUIDE_FIELDS.map((f) => [f.key, useId()])) as Record<keyof GuideForm, string>
+
 watch(
   () => props.open,
   (open) => {
@@ -38,6 +53,7 @@ watch(
       estimatedMinutes: t?.estimatedMinutes ?? 60,
       priority: t?.priority ?? 'medium',
     })
+    Object.assign(guideForm, guideToForm(t?.guide))
     error.value = null
   },
   { immediate: true },
@@ -51,8 +67,22 @@ const weekLoad = computed(() => {
 const PRIORITIES: Priority[] = ['high', 'medium', 'low']
 
 function submit(): void {
+  let guide: TopicInput['guide']
+  if (editsGuide.value) {
+    const parsed = formToGuide(guideForm)
+    if (!parsed.ok) {
+      error.value = parsed.error
+      return
+    }
+    guide = parsed.guide
+    if (!guide) {
+      error.value = 'Add a short study guide: at least one learning objective and one “Done when” line.'
+      return
+    }
+  }
   const input: TopicInput = {
     ...form,
+    guide,
     month: Number(form.month),
     week: Number(form.week),
     estimatedMinutes: Number(form.estimatedMinutes),
@@ -121,6 +151,27 @@ function submit(): void {
           <option v-for="p in PRIORITIES" :key="p" :value="p">{{ p[0]!.toUpperCase() + p.slice(1) }}</option>
         </select>
       </div>
+      <fieldset v-if="editsGuide" class="grid gap-3 rounded-lg border border-line p-3 sm:col-span-2">
+        <legend class="px-1 text-xs font-medium text-ink">Study guide</legend>
+        <p class="-mt-1 text-xs text-ink-faint">
+          Same structure as the roadmap topics. Objectives and “Done when” are required; the rest is optional.
+        </p>
+        <div v-for="f in GUIDE_FIELDS" :key="f.key">
+          <label :for="guideIds[f.key]" class="mb-1 block text-xs font-medium text-ink-muted">
+            {{ f.label }}<span v-if="f.required" class="text-ink-faint"> · required</span>
+          </label>
+          <textarea
+            :id="guideIds[f.key]"
+            v-model="guideForm[f.key]"
+            :rows="f.rows"
+            class="field-input resize-y"
+            :maxlength="GUIDE_LIMITS.items * (GUIDE_LIMITS.urlLength + 1)"
+            :placeholder="f.hint"
+            :required="f.required"
+          />
+        </div>
+      </fieldset>
+      <p v-else class="text-xs text-ink-faint sm:col-span-2">Roadmap topic — it keeps its built-in study guide.</p>
       <p class="text-xs sm:col-span-2" :class="weekLoad.over ? 'text-warning' : 'text-ink-faint'">
         Week {{ form.week }} of month {{ form.month }} would be planned at {{ formatMinutes(weekLoad.planned) }} of
         {{ formatMinutes(weeklyCapacityMinutes) }} available in your weekly schedule.

@@ -59,7 +59,9 @@ const CATEGORY_ICON: Record<ScheduleCategory, Component> = {
           >
             {{ item.title }}
           </span>
-          <span v-if="item.detail" class="block truncate text-xs text-ink-faint">{{ item.detail }}</span>
+          <span v-if="item.detail || item.optional" class="block truncate text-xs text-ink-faint">
+            {{ item.optional ? `Optional${item.detail ? ' · ' : ''}` : '' }}{{ item.detail }}
+          </span>
         </span>
         <span v-if="item.until" class="hidden shrink-0 text-xs text-ink-faint sm:inline">
           until {{ formatTime(item.until) }}

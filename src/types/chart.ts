@@ -5,3 +5,12 @@ export interface BarSeries {
   color: string | string[]
   hoverColor?: string
 }
+
+export interface LineSeries {
+  label: string
+  data: (number | null)[]
+  color: string
+  dashed?: boolean
+  /** Show points (default) or a plain line. */
+  points?: boolean
+}

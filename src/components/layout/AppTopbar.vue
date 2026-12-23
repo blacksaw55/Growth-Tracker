@@ -5,6 +5,7 @@ import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useGreeting } from '@/composables/useGreeting'
 import { useDashboardStore } from '@/stores/dashboard'
+import SyncStatus from '@/components/common/SyncStatus.vue'
 import AppLogo from './AppLogo.vue'
 
 const route = useRoute()
@@ -24,6 +25,7 @@ const initials = computed(() => profile.value.name.slice(0, 1).toUpperCase())
       </div>
 
       <div class="flex items-center gap-2 sm:gap-3">
+        <SyncStatus />
         <p class="flex items-center gap-2 text-xs text-ink-muted sm:text-sm">
           <CalendarDays class="size-4 text-ink-faint" aria-hidden="true" />
           <time class="hidden md:inline">{{ longDate }}</time>

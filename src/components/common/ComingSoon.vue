@@ -16,7 +16,7 @@ defineProps<{
 <template>
   <div class="space-y-6">
     <PageHeader :title="title" :description="description">
-      <AppBadge tone="warning"><Construction />Planned for Stage 2</AppBadge>
+      <AppBadge tone="warning"><Construction />Planned for a later stage</AppBadge>
     </PageHeader>
 
     <section class="rounded-xl border border-dashed border-line-strong bg-surface/60 p-6 sm:p-10">
@@ -26,7 +26,7 @@ defineProps<{
         </span>
         <h2 class="mt-4 text-base font-medium text-ink">This section is not built yet</h2>
         <p class="mt-1 text-sm text-ink-muted">
-          Stage 1 covers the dashboard only. Here is what this page will include:
+          This page is coming in a later stage. Here is what it will include:
         </p>
 
         <ul class="mt-5 w-full space-y-2 text-left">

@@ -1,74 +1,81 @@
 /**
- * Builds the "Today's schedule" checklist for any date from the weekly routine:
- * office vs. WFH days, the gym plan and the (editable) study slots.
+ * Builds the "Today's schedule" checklist for any date from the weekly
+ * routine: office vs. WFH days, the workout plan, the day's planned meals and
+ * the (editable) study slots.
  */
 import type { ScheduleTemplate } from '@/types/dashboard'
+import type { DayFitnessPlan } from '@/types/fitness'
 import type { StudySlot } from '@/types/learning'
+import type { PlannedMeal } from '@/types/nutrition'
 import { toMinutes } from '@/utils/date'
 
 /** Monday, Tuesday, Thursday. */
 export const OFFICE_DAYS: readonly number[] = [1, 2, 4]
 /** Wednesday, Friday. */
 export const WFH_DAYS: readonly number[] = [3, 5]
-/** Default gym plan: Monday, Tuesday, Thursday, Saturday. */
-export const DEFAULT_WORKOUT_DAYS: readonly number[] = [1, 2, 4, 6]
+
+export const ROUTINE = {
+  wake: '06:00',
+  gymStart: '06:15',
+  /** 2–2.5 h including travel. */
+  gymEnd: '08:15',
+  recovery: '07:00',
+  workStart: '10:00',
+  workEnd: '19:00',
+  sleep: '23:00',
+} as const
 
 export interface RoutineOptions {
-  workoutDays: readonly number[]
+  fitness: DayFitnessPlan
+  meals: readonly Pick<PlannedMeal, 'slotId' | 'label' | 'time' | 'name' | 'optional'>[]
   studySlots: readonly StudySlot[]
 }
 
-export function buildDailySchedule(date: Date, { workoutDays, studySlots }: RoutineOptions): ScheduleTemplate[] {
+export function buildDailySchedule(date: Date, { fitness, meals, studySlots }: RoutineOptions): ScheduleTemplate[] {
   const weekday = date.getDay()
   const isOffice = OFFICE_DAYS.includes(weekday)
   const isWfh = WFH_DAYS.includes(weekday)
-  const items: ScheduleTemplate[] = [{ id: 'wake', time: '06:00', title: 'Wake up', category: 'routine' }]
+  const items: ScheduleTemplate[] = [{ id: 'wake', time: ROUTINE.wake, title: 'Wake up', category: 'routine' }]
 
-  if (workoutDays.includes(weekday)) {
-    items.push({ id: 'gym', time: '06:15', title: 'Gym', category: 'fitness' })
+  if (fitness.kind === 'workout') {
+    items.push({
+      id: 'gym',
+      time: ROUTINE.gymStart,
+      until: ROUTINE.gymEnd,
+      title: 'Gym',
+      detail: `${fitness.title} · incl. travel`,
+      category: 'fitness',
+      link: { kind: 'workout' },
+    })
+  } else if (fitness.kind === 'recovery') {
+    items.push({ id: 'recovery', time: ROUTINE.recovery, title: fitness.title, detail: 'No gym today', category: 'fitness', link: { kind: 'recovery' } })
   }
 
-  items.push({
-    id: 'breakfast',
-    time: '08:30',
-    title: 'Breakfast',
-    category: 'nutrition',
-    link: { kind: 'meal', mealId: 'meal-breakfast' },
-  })
-
-  if (isOffice || isWfh) {
-    items.push({ id: 'work', time: '10:00', title: isOffice ? 'Office' : 'Work from home', category: 'work' })
-  }
-
-  items.push(
-    { id: 'lunch', time: '13:00', title: 'Lunch', category: 'nutrition', link: { kind: 'meal', mealId: 'meal-lunch' } },
-    {
-      id: 'snack',
-      time: '17:00',
-      title: 'Evening snack',
+  for (const meal of meals) {
+    items.push({
+      id: `meal-${meal.slotId}`,
+      time: meal.time,
+      title: meal.label,
+      detail: meal.name,
       category: 'nutrition',
-      link: { kind: 'meal', mealId: 'meal-evening-snack' },
-    },
-  )
-
-  if (isOffice || isWfh) {
-    items.push({ id: 'work-end', time: '19:00', title: isOffice ? 'Office ends' : 'Work ends', category: 'work' })
+      link: { kind: 'meal', slotId: meal.slotId },
+      ...(meal.optional ? { optional: true } : {}),
+    })
   }
 
-  items.push({
-    id: 'dinner',
-    time: '19:30',
-    title: 'Dinner',
-    category: 'nutrition',
-    link: { kind: 'meal', mealId: 'meal-dinner' },
-  })
+  if (isOffice || isWfh) {
+    items.push(
+      { id: 'work', time: ROUTINE.workStart, title: isOffice ? 'Office' : 'Work from home', category: 'work' },
+      { id: 'work-end', time: ROUTINE.workEnd, title: isOffice ? 'Office ends' : 'Work ends', category: 'work' },
+    )
+  }
 
   for (const slot of studySlots) {
     if (slot.weekday !== weekday) continue
     items.push({ id: `study-${slot.id}`, time: slot.start, until: slot.end, title: slot.label, category: 'learning' })
   }
 
-  items.push({ id: 'sleep', time: '23:00', title: 'Sleep', category: 'rest' })
+  items.push({ id: 'sleep', time: ROUTINE.sleep, title: 'Sleep', detail: '7 h before the 6 AM alarm', category: 'rest' })
 
   return items.sort((a, b) => toMinutes(a.time) - toMinutes(b.time))
 }

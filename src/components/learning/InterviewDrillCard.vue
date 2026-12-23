@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { CodeXml, ExternalLink, Mic, MessagesSquare, Network } from '@lucide/vue'
 import { computed } from 'vue'
-import { drillFor } from '@/data/guides'
+import { useLearningStore } from '@/stores/learning'
 
 /** The week's small interview drill — done in the interview slice of each session. */
 const props = withDefaults(defineProps<{ month: number; week: number; compact?: boolean }>(), { compact: false })
-const drill = computed(() => drillFor(props.month, props.week))
+const learning = useLearningStore()
+const drill = computed(() => learning.drillForWeek(props.month, props.week))
 </script>
 
 <template>

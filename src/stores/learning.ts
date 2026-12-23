@@ -1,8 +1,7 @@
 import { defineStore } from 'pinia'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, toRaw, watch } from 'vue'
 import { dateInChallengeZone, todayISO, useNow } from '@/composables/useNow'
 import { createDefaultStudySlots } from '@/data/defaultStudySchedule'
-import { drillFor, guideFor } from '@/data/guides'
 import {
   BUFFER_ACTIVITIES,
   createSeedTopics,
@@ -10,7 +9,13 @@ import {
   roadmapWeekIndex,
   WEEKS_PER_MONTH,
 } from '@/data/learningRoadmap'
-import { createAutosave, describeStorageError, learningRepository } from '@/services/persistence'
+import {
+  createSyncedAutosave,
+  describeStorageError,
+  learningRepository,
+  mergeLearningState,
+  type StoredEntry,
+} from '@/services/persistence'
 import { buildPlan } from '@/services/planner'
 import type { ActionResult, LoadStatus, ProgressSummary } from '@/types/common'
 import type {
@@ -22,6 +27,7 @@ import type {
   PlannedDay,
   StudySlot,
   StudyTimerState,
+  TopicGuide,
   TopicInput,
   TopicProgress,
   TopicStatus,
@@ -41,6 +47,8 @@ import {
 import { createId } from '@/utils/id'
 import { formatMinutes, percent, summarize } from '@/utils/progress'
 import { usePreferencesStore } from './preferences'
+import type { CloudSync } from '@/services/cloud/engine'
+import { cloudLoadError, useSyncStore } from './sync'
 
 export const TOPIC_LIMITS = {
   title: 120,
@@ -96,7 +104,7 @@ const idleTimer = (): StudyTimerState => ({
   accumulatedMs: 0,
 })
 
-function createInitialState(): LearningState {
+export function createInitialState(): LearningState {
   return {
     topics: createSeedTopics(new Date().toISOString()),
     sessions: [],
@@ -105,6 +113,7 @@ function createInitialState(): LearningState {
     dailyPlans: {},
     skippedDates: [],
     deferrals: {},
+    scheduleHistory: {},
   }
 }
 
@@ -143,36 +152,59 @@ export const useLearningStore = defineStore('learning', () => {
   async function init(): Promise<void> {
     if (status.value !== 'idle') return
     status.value = 'loading'
+    let loaded: StoredEntry<LearningState> | null = null
     try {
-      const stored = await learningRepository.load()
-      state.value = stored ? withUniqueSessions(withMissingSeeds(stored)) : createInitialState()
+      loaded = await learningRepository.loadEntry()
+      // A copy: `loaded.value` stays the untouched base that later saves and merges compare against.
+      state.value = loaded ? withUniqueSessions(withMissingSeeds(structuredClone(loaded.value))) : createInitialState()
       status.value = 'ready'
     } catch (error) {
       status.value = 'error'
       persistError.value = describeStorageError(error)
     }
+    let cloud: CloudSync | null = null
+    // Saves, and merges saves from other open tabs with this tab's own
+    // changes, so an action taken in each tab at nearly the same time both survive.
+    const autosave = createSyncedAutosave({
+      repository: learningRepository,
+      loaded,
+      snapshot: () => state.value,
+      apply: (merged) => (state.value = withUniqueSessions(withMissingSeeds(merged))),
+      merge: mergeLearningState,
+      onError: (error) => (persistError.value = describeStorageError(error)),
+    })
+    watch(state, () => {
+      autosave.schedule()
+      cloud?.pushSoon()
+    }, { deep: true })
+    // Signed in: connect to the account (first load on this device comes from the server).
+    if (status.value === 'ready') {
+      try {
+        cloud = await useSyncStore().connect<LearningState>('learning', {
+          getState: () => state.value,
+          applyState: (next) => (state.value = withUniqueSessions(withMissingSeeds(structuredClone(next)))),
+          hasLocalCopy: loaded !== null,
+        })
+      } catch (error) {
+        status.value = 'error'
+        persistError.value = cloudLoadError(error)
+        return
+      }
+    }
+    void loadGuides()
     ensureTodayPlan()
 
-    const autosave = createAutosave(
-      learningRepository,
-      () => state.value,
-      (error) => (persistError.value = describeStorageError(error)),
-    )
-    watch(state, () => autosave.schedule(), { deep: true })
     // Write once after loading so upgraded (migrated) data and today's pinned plan are saved right away.
-    if (status.value === 'ready') autosave.schedule()
+    if (status.value === 'ready') {
+      autosave.schedule()
+      cloud?.pushSoon()
+    }
     watch(todayISO, ensureTodayPlan)
     // A new start date, length or time zone changes which roadmap week today is in.
     watch(
       () => [preferences.challenge.startDate, preferences.challenge.totalDays, preferences.timeZone],
       () => replanToday(),
     )
-    // Another tab saved learning data (e.g. stopped a timer there): adopt it
-    // instead of overwriting it, so sessions are never lost or duplicated.
-    learningRepository.subscribe(async () => {
-      const stored = await learningRepository.load()
-      if (stored) state.value = withUniqueSessions(withMissingSeeds(stored))
-    })
   }
 
   // ── Topics ─────────────────────────────────────────────────────────────
@@ -264,8 +296,18 @@ export const useLearningStore = defineStore('learning', () => {
     return { start, end: addDaysISO(start, 6) }
   }
 
-  const guideForTopic = (topic: LearningTopic) => guideFor(topic.id)
-  const drillForWeek = (month: number, week: number) => drillFor(month, week)
+  /** Built-in guide for roadmap topics; the user's own guide for custom topics. */
+  // The guide content (~110 KB) is its own chunk, fetched in the background
+  // after start-up; guides appear as soon as it arrives.
+  const guides = shallowRef<typeof import('@/data/guides') | null>(null)
+  let guidesLoading: Promise<void> | null = null
+  function loadGuides(): Promise<void> {
+    guidesLoading ??= import('@/data/guides').then((m) => void (guides.value = m))
+    return guidesLoading
+  }
+  const guidesReady = computed(() => guides.value !== null)
+  const guideForTopic = (topic: LearningTopic): TopicGuide | null => guides.value?.guideFor(topic.id) ?? topic.guide ?? null
+  const drillForWeek = (month: number, week: number) => guides.value?.drillFor(month, week) ?? null
 
   function filterTopics(filters: LearningFilters): LearningTopic[] {
     return topics.value.filter(
@@ -427,6 +469,24 @@ export const useLearningStore = defineStore('learning', () => {
   const slotMinutes = (slot: StudySlot) => minutesBetween(slot.start, slot.end)
   const weeklyCapacityMinutes = computed(() => state.value.schedule.reduce((sum, s) => sum + slotMinutes(s), 0))
 
+  /**
+   * The study schedule that applied on a date. Past dates use the version in
+   * effect then (see `scheduleHistory`); today and later use the current one.
+   */
+  function scheduleOn(date: string): StudySlot[] {
+    const until = Object.keys(state.value.scheduleHistory)
+      .filter((d) => d >= date)
+      .sort()[0]
+    return until ? (state.value.scheduleHistory[until] ?? state.value.schedule) : state.value.schedule
+  }
+
+  /** Before the schedule changes, keep the current version for every day up to yesterday. */
+  function recordScheduleVersion(): void {
+    const yesterday = addDaysISO(todayISO.value, -1)
+    // Several edits on one day: the version that applied up to yesterday is the first one, so keep it.
+    state.value.scheduleHistory[yesterday] ??= structuredClone(toRaw(state.value.schedule))
+  }
+
   function slotsForWeekday(weekday: number): StudySlot[] {
     return schedule.value.filter((s) => s.weekday === weekday)
   }
@@ -540,6 +600,7 @@ export const useLearningStore = defineStore('learning', () => {
       completedAt: null,
       notes: '',
       isCustom: true,
+      ...(input.guide ? { guide: input.guide } : {}),
       createdAt: now,
       updatedAt: now,
     })
@@ -566,6 +627,10 @@ export const useLearningStore = defineStore('learning', () => {
       priority: input.priority,
       updatedAt: new Date().toISOString(),
     })
+    if (topic.isCustom) {
+      if (input.guide) topic.guide = input.guide
+      else delete topic.guide
+    }
     replanToday()
     return { ok: true }
   }
@@ -735,12 +800,14 @@ export const useLearningStore = defineStore('learning', () => {
   function saveSchedule(slots: readonly StudySlot[]): ActionResult {
     const check = validateSlots(slots)
     if (!check.ok) return check
+    recordScheduleVersion()
     state.value.schedule = slots.map((s) => ({ ...s, label: s.label.trim() }))
     replanToday()
     return { ok: true }
   }
 
   function resetSchedule(): void {
+    recordScheduleVersion()
     state.value.schedule = createDefaultStudySlots()
     replanToday()
   }
@@ -754,7 +821,11 @@ export const useLearningStore = defineStore('learning', () => {
     ),
   )
 
+  /** A plain copy of everything this store holds right now (for the JSON export). */
+  const exportState = (): LearningState => JSON.parse(JSON.stringify(state.value)) as LearningState
+
   return {
+    exportState,
     status,
     persistError,
     init,
@@ -775,6 +846,8 @@ export const useLearningStore = defineStore('learning', () => {
     weekDateRange,
     guideForTopic,
     drillForWeek,
+    guidesReady,
+    loadGuides,
     completedThisWeek,
     completedOn,
     topicStatus,
@@ -832,6 +905,7 @@ export const useLearningStore = defineStore('learning', () => {
     todaySlots,
     todayCapacityMinutes,
     slotsForWeekday,
+    scheduleOn,
     capacityForWeekday,
     validateSlots,
     saveSchedule,

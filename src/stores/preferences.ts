@@ -1,24 +1,32 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { timeZone, todayISO, useNow } from '@/composables/useNow'
-import { DEFAULT_WORKOUT_DAYS } from '@/data/dailyRoutine'
 import { CORE_ROADMAP_DAYS } from '@/data/learningRoadmap'
 import {
-  createAutosave,
+  createSyncedAutosave,
+  mergePreferences,
+  type StoredEntry,
   describeStorageError,
   PREFERENCE_DEFAULTS_V2,
+  PREFERENCE_DEFAULTS_V3,
+  PREFERENCE_DEFAULTS_V4,
   preferencesRepository,
 } from '@/services/persistence'
 import type { ActionResult, LoadStatus } from '@/types/common'
 import type { Challenge, ChallengePhase, UserProfile } from '@/types/dashboard'
-import type { ChallengeSettings, NutritionTargets, Preferences } from '@/types/preferences'
+import type { ChallengeSettings, GoalSettings, Preferences } from '@/types/preferences'
 import { addDaysISO, diffInDays, isISODate, isoDateInZone, isValidTimeZone } from '@/utils/date'
 import { clamp, formatMinutes, percent } from '@/utils/progress'
+import type { CloudSync } from '@/services/cloud/engine'
+import { cloudLoadError, useSyncStore } from './sync'
 
 export const NUTRITION_LIMITS = {
   calories: { min: 1200, max: 6000 },
   protein: { min: 30, max: 300 },
+  waterMl: { min: 500, max: 8000 },
 } as const
+
+export const BODY_LIMITS = { weightKg: { min: 30, max: 250 } } as const
 
 export const CHALLENGE_LIMITS = {
   /** The 16 core weeks must fit. */
@@ -28,23 +36,24 @@ export const CHALLENGE_LIMITS = {
   weeklyTopicGoal: { min: 1, max: 20 },
 } as const
 
-function createDefaultPreferences(): Preferences {
+export function createDefaultPreferences(): Preferences {
   return {
     profileName: 'Parakh',
     // The challenge starts the first time the app is opened in this browser.
     challengeStartDate: isoDateInZone(new Date(), PREFERENCE_DEFAULTS_V2.timeZone),
     challengeLengthDays: 120,
     startWeightKg: 71,
-    currentWeightKg: 71,
     targetWeightKg: 75,
-    calorieTarget: 2800,
-    proteinTargetG: 115,
-    workoutDays: [...DEFAULT_WORKOUT_DAYS],
+    // Not set until maintenance calories are established.
+    calorieTarget: null,
     ...PREFERENCE_DEFAULTS_V2,
+    ...PREFERENCE_DEFAULTS_V3,
+    ...PREFERENCE_DEFAULTS_V4,
+    excludedFoodIds: [],
   }
 }
 
-/** User settings: profile, challenge dates, nutrition targets and gym days. */
+/** User settings: profile, challenge dates, body and nutrition goals. */
 export const usePreferencesStore = defineStore('preferences', () => {
   useNow()
 
@@ -56,30 +65,48 @@ export const usePreferencesStore = defineStore('preferences', () => {
     if (status.value !== 'idle') return
     status.value = 'loading'
     let isFirstRun = false
+    let loaded: StoredEntry<Preferences> | null = null
     try {
-      const stored = await preferencesRepository.load()
-      if (stored) preferences.value = stored
+      loaded = await preferencesRepository.loadEntry()
+      if (loaded) preferences.value = structuredClone(loaded.value)
       else isFirstRun = true
       status.value = 'ready'
     } catch (error) {
       status.value = 'error'
       persistError.value = describeStorageError(error)
     }
+    let cloud: CloudSync | null = null
+    // Saves, and merges settings saved in other open tabs field by field.
+    const autosave = createSyncedAutosave({
+      repository: preferencesRepository,
+      loaded,
+      snapshot: () => preferences.value,
+      apply: (merged) => (preferences.value = merged),
+      merge: mergePreferences,
+      onError: (error) => (persistError.value = describeStorageError(error)),
+    })
+    watch(preferences, () => {
+      autosave.schedule()
+      cloud?.pushSoon()
+    }, { deep: true })
+    // Signed in: connect to the account (first load on this device comes from the server).
+    if (status.value === 'ready') {
+      try {
+        cloud = await useSyncStore().connect<Preferences>('preferences', {
+          getState: () => preferences.value,
+          applyState: (next) => (preferences.value = structuredClone(next)),
+          hasLocalCopy: loaded !== null,
+        })
+      } catch (error) {
+        status.value = 'error'
+        persistError.value = cloudLoadError(error)
+        return
+      }
+    }
 
-    const autosave = createAutosave(
-      preferencesRepository,
-      () => preferences.value,
-      (error) => (persistError.value = describeStorageError(error)),
-    )
-    watch(preferences, () => autosave.schedule(), { deep: true })
     // Write once after loading so upgraded (migrated) data and today's pinned plan are saved right away.
     if (status.value === 'ready') autosave.schedule()
     watch(() => preferences.value.timeZone, (zone) => (timeZone.value = zone), { immediate: true })
-    preferencesRepository.subscribe(async () => {
-      // Another tab saved settings: adopt them instead of overwriting them later.
-      const stored = await preferencesRepository.load()
-      if (stored) preferences.value = stored
-    })
     if (isFirstRun) {
       // Pin the challenge start date immediately.
       autosave.schedule()
@@ -90,7 +117,6 @@ export const usePreferencesStore = defineStore('preferences', () => {
   const profile = computed<UserProfile>(() => ({
     name: preferences.value.profileName,
     startWeightKg: preferences.value.startWeightKg,
-    currentWeightKg: preferences.value.currentWeightKg,
     targetWeightKg: preferences.value.targetWeightKg,
   }))
 
@@ -151,27 +177,61 @@ export const usePreferencesStore = defineStore('preferences', () => {
     return { ok: true }
   }
 
-  const workoutDays = computed(() => preferences.value.workoutDays)
-
-  const nutritionTargets = computed<NutritionTargets>(() => ({
-    calorieTarget: preferences.value.calorieTarget,
+  const goals = computed<GoalSettings>(() => ({
+    startWeightKg: preferences.value.startWeightKg,
+    targetWeightKg: preferences.value.targetWeightKg,
     proteinTargetG: preferences.value.proteinTargetG,
+    calorieTarget: preferences.value.calorieTarget,
+    eggsEnabled: preferences.value.eggsEnabled,
+    excludedFoodIds: [...preferences.value.excludedFoodIds],
+    groceryIncludeOptional: preferences.value.groceryIncludeOptional,
+    waterTargetMl: preferences.value.waterTargetMl,
   }))
 
-  function setNutritionTargets(targets: NutritionTargets): ActionResult {
-    const { calories, protein } = NUTRITION_LIMITS
-    if (!Number.isInteger(targets.calorieTarget) || targets.calorieTarget < calories.min || targets.calorieTarget > calories.max) {
-      return { ok: false, error: `Calories must be a whole number between ${calories.min} and ${calories.max}.` }
-    }
-    if (!Number.isInteger(targets.proteinTargetG) || targets.proteinTargetG < protein.min || targets.proteinTargetG > protein.max) {
-      return { ok: false, error: `Protein must be a whole number between ${protein.min} and ${protein.max} g.` }
-    }
-    preferences.value.calorieTarget = targets.calorieTarget
-    preferences.value.proteinTargetG = targets.proteinTargetG
+  /** The name shown in the app (synced with the account). */
+  function setProfileName(name: string): ActionResult {
+    const clean = name.trim()
+    if (!clean) return { ok: false, error: 'Enter a name.' }
+    if (clean.length > 60) return { ok: false, error: 'Keep the name under 60 characters.' }
+    preferences.value.profileName = clean
     return { ok: true }
   }
 
+  /** Validates and saves body weight, nutrition and food preferences. */
+  function setGoals(input: GoalSettings): ActionResult {
+    const fail = (error: string): ActionResult => ({ ok: false, error })
+    const { weightKg } = BODY_LIMITS
+    const isWeight = (n: number) => Number.isFinite(n) && n >= weightKg.min && n <= weightKg.max
+    if (!isWeight(input.startWeightKg) || !isWeight(input.targetWeightKg)) {
+      return fail(`Weights must be between ${weightKg.min} and ${weightKg.max} kg.`)
+    }
+    const { calories, protein, waterMl } = NUTRITION_LIMITS
+    if (!Number.isInteger(input.waterTargetMl) || input.waterTargetMl < waterMl.min || input.waterTargetMl > waterMl.max) {
+      return fail(`Water target must be ${waterMl.min}–${waterMl.max} ml.`)
+    }
+    if (!Number.isInteger(input.proteinTargetG) || input.proteinTargetG < protein.min || input.proteinTargetG > protein.max) {
+      return fail(`Protein must be a whole number between ${protein.min} and ${protein.max} g.`)
+    }
+    if (
+      input.calorieTarget !== null &&
+      (!Number.isInteger(input.calorieTarget) || input.calorieTarget < calories.min || input.calorieTarget > calories.max)
+    ) {
+      return fail(`Calories must be empty, or a whole number between ${calories.min} and ${calories.max}.`)
+    }
+    Object.assign(preferences.value, {
+      ...input,
+      startWeightKg: Math.round(input.startWeightKg * 10) / 10,
+      targetWeightKg: Math.round(input.targetWeightKg * 10) / 10,
+      excludedFoodIds: [...new Set(input.excludedFoodIds)],
+    })
+    return { ok: true }
+  }
+
+  /** A plain copy of everything this store holds right now (for the JSON export). */
+  const exportState = (): Preferences => JSON.parse(JSON.stringify(preferences.value)) as Preferences
+
   return {
+    exportState,
     status,
     persistError,
     init,
@@ -183,8 +243,16 @@ export const usePreferencesStore = defineStore('preferences', () => {
     timeZone: computed(() => preferences.value.timeZone),
     weeklyGoalMinutes: computed(() => preferences.value.weeklyGoalMinutes),
     weeklyTopicGoal: computed(() => preferences.value.weeklyTopicGoal),
-    workoutDays,
-    nutritionTargets,
-    setNutritionTargets,
+    goals,
+    setGoals,
+    setProfileName,
+    nutritionGoal: computed(() => ({
+      proteinTargetG: preferences.value.proteinTargetG,
+      calorieTarget: preferences.value.calorieTarget,
+      waterTargetMl: preferences.value.waterTargetMl,
+    })),
+    eggsEnabled: computed(() => preferences.value.eggsEnabled),
+    excludedFoodIds: computed(() => preferences.value.excludedFoodIds),
+    groceryIncludeOptional: computed(() => preferences.value.groceryIncludeOptional),
   }
 })

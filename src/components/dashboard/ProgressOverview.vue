@@ -6,8 +6,8 @@ import { computed } from 'vue'
 import StatCard from '@/components/common/StatCard.vue'
 import { useDashboardStore } from '@/stores/dashboard'
 import { useLearningStore } from '@/stores/learning'
-import { usePreferencesStore } from '@/stores/preferences'
-import { WEEKDAYS_MONDAY_FIRST, weekdayName } from '@/utils/date'
+import { useFitnessStore } from '@/stores/fitness'
+import { formatShortDate, parseISODate, WEEKDAYS_MONDAY_FIRST, weekdayName } from '@/utils/date'
 import { percent } from '@/utils/progress'
 
 interface OverviewCard {
@@ -20,19 +20,19 @@ interface OverviewCard {
   progress: number
 }
 
-const { challenge, challengeProgress, profile, weeklySummary, weightProgress } = storeToRefs(useDashboardStore())
+const { challenge, challengeProgress, weeklySummary, weightStatus } = storeToRefs(useDashboardStore())
 const { overallProgress, completedThisWeek } = storeToRefs(useLearningStore())
-const { workoutDays } = storeToRefs(usePreferencesStore())
+const { schedule } = storeToRefs(useFitnessStore())
 
 const gymPlan = computed(() =>
-  WEEKDAYS_MONDAY_FIRST.filter((d) => workoutDays.value.includes(d))
+  WEEKDAYS_MONDAY_FIRST.filter((d) => schedule.value.find((s) => s.weekday === d)?.kind === 'workout')
     .map((d) => weekdayName(d, true))
     .join(', '),
 )
 
 const cards = computed<OverviewCard[]>(() => {
   const week = weeklySummary.value
-  const kgToGo = weightProgress.value.remainingKg
+  const w = weightStatus.value
 
   return [
     {
@@ -58,18 +58,20 @@ const cards = computed<OverviewCard[]>(() => {
       label: 'Fitness',
       value: `${week.workouts}`,
       suffix: `/ ${week.workoutsPlanned} workouts`,
-      hint: `This week · plan: ${gymPlan.value}`,
+      hint: `Finished this week · plan: ${gymPlan.value || 'none'}`,
       icon: Dumbbell,
       progress: percent(week.workouts, week.workoutsPlanned),
     },
     {
       id: 'weight',
-      label: 'Current weight',
-      value: `${profile.value.currentWeightKg} kg`,
-      suffix: `/ target ${profile.value.targetWeightKg} kg`,
-      hint: kgToGo > 0 ? `Starting baseline · ${kgToGo.toFixed(1)} kg to go` : 'Target reached',
+      label: w.hasEntries ? 'Current weight' : 'Starting weight',
+      value: `${w.displayKg.toFixed(1)} kg`,
+      suffix: `/ target ${w.targetKg} kg`,
+      hint: w.hasEntries && w.latestDate
+        ? `${formatShortDate(parseISODate(w.latestDate))} · ${(w.remainingKg ?? 0) > 0 ? `${(w.remainingKg ?? 0).toFixed(1)} kg to go` : 'target reached'}`
+        : 'Baseline · no weigh-ins logged yet',
       icon: Scale,
-      progress: weightProgress.value.percent,
+      progress: w.percent,
     },
   ]
 })

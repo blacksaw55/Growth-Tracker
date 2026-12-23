@@ -1,28 +1,53 @@
-/** User-level settings. Maps to `public.profiles` in Supabase (Stage 3). */
+/** User-level settings. Maps to `public.profiles` in Supabase. */
 export interface Preferences {
   profileName: string
   /** ISO date (YYYY-MM-DD) the 120-day challenge started. */
   challengeStartDate: string
   challengeLengthDays: number
   startWeightKg: number
-  currentWeightKg: number
   targetWeightKg: number
-  /** Daily calorie target (kcal). */
-  calorieTarget: number
+  /** Optional daily calorie target (kcal). `null` until maintenance calories are known. */
+  calorieTarget: number | null
   /** Daily protein target (g). */
   proteinTargetG: number
-  /** Gym days as JS weekday numbers (0 = Sunday … 6 = Saturday). */
-  workoutDays: number[]
   /** IANA time zone that decides what "today" is. Default `Asia/Kolkata`. */
   timeZone: string
   /** Weekly study-time goal in minutes (≤ the weekly study schedule). */
   weeklyGoalMinutes: number
   /** Roadmap topics to finish per week. */
   weeklyTopicGoal: number
+  /** Vegetarian by default; eggs only when turned on. */
+  eggsEnabled: boolean
+  /** Foods you don't want in planned meals (they are swapped for an alternative). */
+  excludedFoodIds: string[]
+  /** Include optional meals (morning snack, 9:45 PM snack, dates) in the shopping list. */
+  groceryIncludeOptional: boolean
+  /** Daily water target (ml). */
+  waterTargetMl: number
 }
 
+/** Stage 3 shape (before the water target). */
+export type PreferencesV3 = Omit<Preferences, 'waterTargetMl'>
+
 /** Preferences saved by Stage 2 (storage version 1). */
-export type PreferencesV1 = Omit<Preferences, 'timeZone' | 'weeklyGoalMinutes' | 'weeklyTopicGoal'>
+export interface PreferencesV1 {
+  profileName: string
+  challengeStartDate: string
+  challengeLengthDays: number
+  startWeightKg: number
+  currentWeightKg: number
+  targetWeightKg: number
+  calorieTarget: number
+  proteinTargetG: number
+  workoutDays: number[]
+}
+
+/** Preferences saved by Stage 2.1 (storage version 2). */
+export interface PreferencesV2 extends PreferencesV1 {
+  timeZone: string
+  weeklyGoalMinutes: number
+  weeklyTopicGoal: number
+}
 
 export interface ChallengeSettings {
   challengeStartDate: string
@@ -32,4 +57,14 @@ export interface ChallengeSettings {
   weeklyTopicGoal: number
 }
 
-export type NutritionTargets = Pick<Preferences, 'calorieTarget' | 'proteinTargetG'>
+/** Body and nutrition goals edited together in Settings. */
+export interface GoalSettings {
+  startWeightKg: number
+  targetWeightKg: number
+  proteinTargetG: number
+  calorieTarget: number | null
+  eggsEnabled: boolean
+  excludedFoodIds: string[]
+  groceryIncludeOptional: boolean
+  waterTargetMl: number
+}

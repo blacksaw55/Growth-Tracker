@@ -29,6 +29,8 @@ export interface LearningTopic {
   completedAt: string | null
   notes: string
   isCustom: boolean
+  /** Study guide written by the user (custom topics only; roadmap topics use the built-in guides). */
+  guide?: TopicGuide
   createdAt: string
   updatedAt: string
 }
@@ -99,10 +101,21 @@ export interface LearningState {
   skippedDates: string[]
   /** Topic id → ISO date it may be scheduled from again ("postpone"). */
   deferrals: Record<string, string>
+  /**
+   * Earlier study schedules, keyed by the LAST date each one applied
+   * (inclusive). A past date uses the first version whose key is on or after
+   * it; dates after every key use the current `schedule`. So editing the
+   * schedule never changes what past days had planned, even days the app
+   * wasn't opened.
+   */
+  scheduleHistory: Record<string, StudySlot[]>
 }
 
+/** Learning store data saved by Stage 2.1 – 3.1 (storage version 2, before schedule history). */
+export type LearningStateV2 = Omit<LearningState, 'scheduleHistory'>
+
 /** Learning store data saved by Stage 2 (storage version 1). */
-export interface LearningStateV1 extends Omit<LearningState, 'dailyPlans' | 'skippedDates' | 'deferrals'> {
+export interface LearningStateV1 extends Omit<LearningState, 'dailyPlans' | 'skippedDates' | 'deferrals' | 'scheduleHistory'> {
   dailyAssignments: Record<string, string>
 }
 
@@ -142,6 +155,8 @@ export interface TopicInput {
   week: number
   estimatedMinutes: number
   priority: Priority
+  /** Custom topics only; `undefined` removes the guide. Ignored for roadmap topics. */
+  guide?: TopicGuide
 }
 
 export interface LearningFilters {

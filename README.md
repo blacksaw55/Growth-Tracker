@@ -6,8 +6,10 @@ A personal productivity app for a **120-day career and fitness journey**: daily 
 | --- | --- | --- |
 | 1 | Foundation, dashboard UI, responsive layout, database design | ✅ |
 | 2 | Learning management module, local persistence, dashboard data fixes | ✅ |
-| 2.1 | Study planner, study guides, interview drills, challenge settings, mobile UX | ✅ (this version) |
-| 3 | Supabase auth and sync (see the roadmap below) | next |
+| 2.1 | Study planner, study guides, interview drills, challenge settings, mobile UX | ✅ |
+| 3 | Fitness, diet, nutrition and weight tracking | ✅ |
+| 3.1 | Water, food notes, monthly workout analytics, PG estimates, history fixes | ✅ |
+| 4 | Supabase accounts, cloud database and cross-device sync | ✅ built — live verification needs your dev project (see below) |
 
 > **Preview mode.** There is no sign-in yet. All data is saved in **this browser's localStorage**. A small "Preview mode" marker in the header says so. Clearing site data resets the app.
 
@@ -23,21 +25,28 @@ A personal productivity app for a **120-day career and fitness journey**: daily 
 | State | Pinia (setup stores) |
 | Persistence | Own repository layer over `localStorage` (no extra dependency). Supabase-ready |
 | Routing | Vue Router |
-| Charts | Chart.js (tree-shaken: bar chart only), wrapped once in `BarChart.vue` |
+| Charts | Chart.js (tree-shaken: bar and line charts), wrapped in `BarChart.vue` / `LineChart.vue` and loaded on first use (`src/utils/loadChart.ts`) |
 | Icons | Lucide (`@lucide/vue`, the maintained successor of `lucide-vue-next`) |
-| Database (Stage 3) | Supabase PostgreSQL. Migrations are in `supabase/migrations` |
+| Tests | Node's built-in test runner (`node --test`) running the TypeScript sources directly — no test dependency |
+| Accounts & sync | Supabase (Auth, Postgres with row-level security, Realtime) via `@supabase/supabase-js`, loaded only when configured |
+| Database | Supabase PostgreSQL. Migrations are in `supabase/migrations` |
 
-No dependencies were added in Stage 2.
+No dependencies were added in Stage 2 or Stage 3.
 
 ## Getting started
 
-Requirements: **Node.js 20.19+ or 22.12+** (needed by Vite 8) and npm.
+Requirements: **Node.js 22.12 or newer** and npm (`engines` in `package.json`).
+
+- Vite 8 needs 20.19+ or 22.12+, but the tests run the TypeScript sources directly with Node's type stripping, which Node 20 doesn't have. So 22.12+ is the single requirement for `npm run dev`, `npm run build` and `npm test`.
+- `npm test` checks the version first and stops with a clear message on older Node (verified on 20.20.2). Tested on 22.23.2.
 
 ```bash
 npm install        # install dependencies
 npm run dev        # dev server → http://localhost:5173
 npm run build      # type-check (vue-tsc) + production build → dist/
 npm run preview    # serve the production build locally
+npm test           # automated tests (calculations, scheduling, stores, sync against real Postgres)
+npm run test:live  # optional: live checks against your Supabase dev project (see Testing)
 ```
 
 The app uses HTML5 history routing (`/learning`, `/settings` …). When you deploy, configure the host to serve `index.html` for unknown paths (SPA fallback).
@@ -51,21 +60,20 @@ The app uses HTML5 history routing (`/learning`, `/settings` …). When you depl
 - **Progress cards:**
   - **Challenge day:** counted from the first day the app was opened in this browser.
   - **Learning:** topics completed out of 66.
-  - **Gym:** workouts done this week against the 4-day plan.
-  - **Weight:** the starting baseline, marked as such.
+  - **Fitness:** workouts actually finished this week against the planned gym days (4 by default).
+  - **Weight:** the latest weigh-in with its date. Before the first weigh-in it shows the starting weight, labelled as a baseline.
 - **Today's schedule:** built for the actual weekday.
-  - **Gym:** only on **Mon / Tue / Thu / Sat**. Other days show a "Rest day" badge.
+  - **Gym:** only on workout days from the editable schedule (default **Mon / Tue / Thu / Sat**). Wed / Fri show a recovery item, Sunday nothing. The badge says Gym, Recovery or Rest day.
+  - **Meals:** today's actual planned meals with their times; optional ones are marked and don't lower the percentage.
   - **Work:** "Office" on Mon / Tue / Thu, "Work from home" on Wed / Fri, nothing at weekends.
   - **Study blocks:** come from the editable study schedule.
   - **Saving:** ticks are saved **per date**.
 - **Today's learning:** the same card as on the Learning page. It shows today's topic, estimate, today's study slots, time studied, status, Mark complete / Undo, and **Open Learning**.
-- **Today's diet:**
-  - **Meals:** a vegetarian plan with optional eggs and no protein powder. The pre-workout snack appears only on gym days.
-  - **Targets:** defaults are 2,800 kcal and 115 g protein. Change them with the **Targets** button. Nothing is hard-coded in the UI.
+- **Today's diet:** today's meals from the nutrition store, with protein eaten vs. target, calories (target optional) and meal completion. Ticking a meal here is the same tick as on Fitness & Diet. **Targets** edits protein and the optional calorie target.
 - **Weekly overview:** built **only from tracked data**:
   - **Learning hours:** taken from study sessions.
-  - **Gym:** from the "Gym" ticks.
-  - **Diet and completion:** from the saved daily checklists.
+  - **Gym:** finished workouts against planned gym days (recovery days never count against you).
+  - **Diet:** required meals eaten / planned. **Completion:** from the day's schedule.
   - **Untracked days:** days before the challenge started, or still ahead, show as "not tracked". No sample statistics remain.
 
 ### Learning (`/learning`)
@@ -111,6 +119,7 @@ The app uses HTML5 history routing (`/learning`, `/settings` …). When you depl
   - **Planned vs actual:** planned time (from estimates) and actual time (from sessions) are tracked separately.
   - **Plan outlook:** shows *On track*, *Using buffer* or *Behind*.
 - **Session split:** each block is split into concept / practical / interview / revision. A 90-min study slot is 25 / 35 / 20 / 10; other lengths scale (rounded to 5 min), and revision, project and review slots lean towards their purpose.
+- **Custom-topic guides:** when you add or edit your own topic, the form has a *Study guide* section with the same fields: one item per line, and resources as `Title | https://…`. Objectives and *Done when* are required; only http(s) links are accepted. It is stored on the topic (`guide`, migration `20261221000200_custom_topic_guides.sql`).
 - **Study guides** (`src/data/guides/month1–4.ts`): every seeded topic has objectives, concepts, resources, exercises, interview questions, an expected outcome and completion criteria.
   - **Resources:** official docs only (MDN, TypeScript Handbook, react.dev, nodejs.org, PostgreSQL, OWASP, RFCs and so on).
   - **Link check:** every non-LeetCode URL was checked and resolves. LeetCode blocks automated checks, so its 16 problem links use the canonical problem slugs.
@@ -137,10 +146,54 @@ The app uses HTML5 history routing (`/learning`, `/settings` …). When you depl
   - **Upgrades:** stored data is upgraded from version 1 to 2 automatically. A backup copy is kept, and nothing you entered is dropped.
   - **Duplicate sessions:** a timer run saves exactly one session (its id comes from the start time), and a double-clicked manual log is refused.
   - **Forgotten timers:** they are capped at 10 h.
-  - **Multiple tabs:** a second open tab picks up the other tab's changes instead of overwriting them.
+  - **Multiple tabs** (`src/services/persistence/autosave.ts`, `merge.ts`):
+    - **Merging:** when another tab saves, this tab *merges* that save with its own unsaved changes instead of replacing them. Topics, sessions and slots are matched by id, the timer is kept as one unit, and skipped days and checklist ticks are combined as sets. Completing a topic in one tab and starting the timer in another at the same moment both survive.
+    - **Before saving:** each save first merges in any newer save from another tab.
+    - **Version stamps:** saves carry a revision id and the revision they were based on, so even two saves that cross can be merged against their real common ancestor.
+    - **No save loop:** content that storage already holds is never written again.
 
 ### Roadmap content
 66 seeded topics: **M1** JavaScript + TypeScript · **M2** React + TypeScript · **M3** Backend Development · **M4** Full Stack + AI. Each week's estimates fit within 12 h; the largest week, M4 W4, is exactly 12 h. The topics live in `src/data/learningRoadmap.ts`.
+
+### Fitness & Diet (`/fitness`) — Stage 3
+
+Four tabs (`?tab=today|workout|nutrition|weight`). On phones the Today tab puts the workout and meals first, with a sticky tab bar and large buttons; on desktop they sit side by side.
+
+**Workout**
+- **Editable weekly schedule** (also in Settings): Mon Upper Body A, Tue Lower Body A, Wed Recovery & walking, Thu Upper Body B, Fri Recovery & mobility, Sat Lower Body B, Sun Rest. Recovery and rest days show no gym workout.
+- **Templates** with the specified exercises, 3 × 8–12 as editable defaults, planks by time. **No starting weights are prescribed.** Add, edit, reorder and remove exercises; changes apply to future workouts only.
+- **Workout tracking:** start, pause/resume (paused time is not counted), finish. Per-set weight (kg) and reps (or seconds), exercise completion, notes, adding/removing exercises mid-workout. An unfinished workout **resumes after a refresh**. Only one workout runs at a time; a forgotten timer is capped at 4 h.
+- **Progressive overload, safely:** each exercise shows your previous performance ("Last time: 40 kg × 10, …"). You type what you actually lift — **weights are never filled in or increased automatically** (an added set only copies the set above it).
+- **History** (edit or delete finished workouts, including duration), **personal bests** (heaviest weight, reps at that weight, most reps), **attendance** for this week and since day 1. Only planned gym days count; an extra workout on a recovery day is credited but recovery/rest days never lower consistency. On rest/recovery days you can still "train anyway" or tick recovery done.
+
+**Nutrition**
+- **Vegetarian by default, eggs optional** (Settings). No meat, no whey or protein powder anywhere.
+- **Meal slots:** 6:00 pre-workout (gym days) or 6:30 optional morning snack (other days), 8:30 breakfast, 1:00 PG lunch, 5:00 evening snack, 7:30 PG dinner, 9:45 optional night snack. Times are editable.
+- **7-day rotation** of simple meals you can make with an induction and a fridge (besan chilla, oats, paneer bhurji, poha; sattu, chana, peanuts, PB sandwich, milk; PG lunch/dinner with curd, roasted chana, paneer or soya). Each option lists foods, quantities (g / ml / pieces, raw vs cooked labelled), approximate kcal and protein, preparation and alternatives. You can edit the rotation, edit options and create your own.
+- **Logging:** tick a meal as eaten, change portions or foods ("Edit what I ate"), swap to another option, skip optional meals, add extra food, add custom foods.
+- **Planned vs consumed are separate.** Consumed totals come only from what you ticked and logged. Optional items (e.g. dates) count only if you keep them in.
+- **Honest numbers:** values are approximate (USDA FDC, IFCT 2017, labels) and labelled so. **PG dal and sabzi are not estimated** — their recipe and portion are unknown — and are shown as "not estimated" instead of invented numbers. PG roti/paratha use a per-flour estimate, marked as such.
+- **Summary:** protein eaten / target / remaining, calories (target optional), meal completion % (**optional meals never reduce it**), and a 7-day consistency strip.
+- **Grocery list:** collapsible weekly checklist calculated from the selected plan's portions, rounded up; PG food is left out; eggs only if enabled; optional snacks per setting. Tick items bought, adjust quantities, reset. On Sundays it shows the coming week.
+
+**Weight**
+- Add, edit and delete weigh-ins (one per date, no future dates, 30–250 kg). Current, start, target, gained and remaining, weekly and monthly averages with changes, and a trend chart (weigh-ins + 7-day average + target).
+- A morning weigh-in tip, a note that **not all gain is muscle**, empty states when there is not enough data, and — if the 7-day average hasn't risen over two weeks — a gentle suggestion to review portions or add a small snack. **Nothing is changed automatically.**
+
+**Settings** now also holds body and nutrition goals (start/target weight, protein, optional calories), eggs on/off, foods to avoid, grocery preference, the workout schedule and meal timings. Changing templates or the plan never rewrites past days: each day's meals and gym plan are pinned once you interact with them, and logged foods keep a copy of their nutrient values.
+
+### Stage 3.1 refinements
+
+- **Water:** daily target (default 3 L, editable in Settings or the dashboard's *Targets*). Quick-add **+250 ml / +500 ml** or a custom amount, **Undo** the last drink, and correct or delete any entry. Today's progress and a Mon–Sun strip on Fitness › Today and Nutrition; a compact tracker with quick-add on the dashboard. Water that is part of a meal (e.g. the 400 ml with the pre-workout banana) is counted **once**, when you tick that meal, and shown as "incl. … with meals". Water can't be added as "extra food", so it can't be counted twice.
+- **Food & digestion notes:** a note per meal (in the meal's details), plus daily *Digestion* and *Food availability* notes. Notes are kept per date; you can still add them for the last 7 days you used the app, and every earlier note is listed newest first.
+- **Monthly workout analytics** (Workout tab): this month vs last month — attendance of planned gym days, workouts, sets and volume with the change; strength progression per exercise (heaviest logged set per workout, chart + first/latest/best this vs last month); personal-best improvements (the first log is a baseline, only real improvements are listed).
+- **Finishing with no logged sets asks first** (and says when sets have numbers but weren't ticked). The dashboard's quick "gym done" tick is unchanged.
+- **History is never recalculated:** before the weekly schedule changes, every past day (including days you didn't open the app) is pinned with the plan it actually had. Only today (if nothing is logged yet) and future days follow the new schedule.
+- **Planned vs eaten:** a small table shows planned, eaten, target and *still needed* for protein and calories, and warns when the plan itself is short of the protein target.
+- **PG estimates (optional):** add your own kcal/protein per PG portion (dal, sabzi, roti, paratha, rice). Items using them are marked **your estimate**; items without any value stay **not estimated** and are left out — the two are always shown separately. An estimate applies to today (even meals already ticked) and later days; earlier days keep what was logged.
+- **Past study days keep their schedule:** editing the study schedule records the previous version for every day up to yesterday. The dashboard builds each past day (planned tasks, ticks, completion %) from the schedule that applied then, including days the app wasn't opened. Today and later use the new schedule.
+- **Smaller start-up download:** pages, the study guides and Chart.js are loaded on demand. The main file went from 566 KB to 224 KB (192 → 80 KB gzipped); Chart.js (180 KB) loads the first time a chart is shown and the guides (96 KB) in the background after start-up.
+- **Weight %** now rounds from the displayed values (71.3 of 71 → 75 kg shows 8%, not 7%) and never shows 100% before the target is reached.
 
 ---
 
@@ -150,8 +203,8 @@ The app uses HTML5 history routing (`/learning`, `/settings` …). When you depl
 src/
   components/
     common/      AppBadge, AppButton (+ button.ts), BarChart, BaseCard, BaseDialog,
-                 CheckboxControl, ComingSoon, EmptyState, PageHeader, PageSkeleton,
-                 PreviewModeBadge, ProgressBar, StatCard
+                 CheckboxControl, CollapsibleSection, ComingSoon, ConfirmDialog, EmptyState,
+                 LineChart, PageHeader, PageSkeleton, PreviewModeBadge, ProgressBar, StatCard
     layout/      AppLayout (initialises stores, loading + storage-error states), AppSidebar,
                  AppTopbar, MobileNav, AppLogo
     dashboard/   DashboardHeader, ProgressOverview, TodaySchedule, ScheduleItemRow,
@@ -160,15 +213,25 @@ src/
                  LearningProgressChart, LearningFilters, WeeklyLearningCard, LearningTaskCard,
                  LearningNotes, LogTimeForm, TopicFormDialog, TopicStatusBadge,
                  StudyScheduleCard, StudyScheduleDialog
-  composables/   useNow (shared clock + todayISO), useGreeting
-  data/          learningRoadmap, defaultStudySchedule, mealPlan, dailyRoutine   ← templates/seeds, not progress
-  services/
-    persistence/ repository.ts (interface), localStorageRepository.ts, autosave.ts,
-                 validators.ts, index.ts (the 3 repositories)
-  stores/        preferences, learning, dashboard
-  types/         common, dashboard, learning, preferences, chart
-  utils/         date, progress, id, chartTheme
-  views/         DashboardView, LearningView, + placeholders (Fitness, Progress, Settings)
+    fitness/     FitnessTodayTab, WorkoutTab, TodayWorkoutCard, ActiveWorkout, ExerciseLogger,
+                 SessionEditor, ExerciseFormDialog, WorkoutScheduleEditor, WorkoutTemplatesCard,
+                 WorkoutHistory, PersonalBests
+    nutrition/   NutritionTab, TodayMeals, MealRow, NutritionTotals, MealItemsDialog, AddFoodDialog,
+                 FoodRowsEditor, WeeklyMealPlanEditor, MealTemplatesCard, MealTemplateDialog,
+                 FoodDatabaseCard, CustomFoodDialog, GroceryList, NutritionWeekCard
+    weight/      WeightTab, WeightEntryForm, WeightSummary, WeightChart, WeightAverages, WeightHistory
+    settings/    ChallengeSettingsCard, GoalsSettingsCard, MealTimesCard
+  composables/   useNow (shared clock + todayISO), useGreeting, useTicker
+  data/          learningRoadmap, defaultStudySchedule, mealPlan, foods, workoutPlan, dailyRoutine
+                 ← templates/seeds, not progress
+  services/      nutrition.ts, fitness.ts, weight.ts   ← pure business logic (unit-tested)
+    persistence/ repository.ts (interface), localStorageRepository.ts, autosave.ts, merge.ts,
+                 migrations.ts, validators.ts, index.ts (the repositories)
+  stores/        preferences, learning, fitness, nutrition, weight, dashboard
+  types/         common, dashboard, learning, preferences, fitness, nutrition, weight, chart
+  utils/         date, progress, id, chartTheme, nutritionFormat
+  views/         DashboardView, LearningView, FitnessView, SettingsView, ProgressView (placeholder)
+tests/           *.test.ts (node --test) + support/ (alias resolver)
 ```
 
 ### State and persistence
@@ -184,18 +247,126 @@ UI components ──► Pinia stores ──► Repository<T> (interface) ──�
   - **Envelope:** stored as `{ version, savedAt, data }` under `my-growth-tracker:<key>`.
   - **Validation:** checked by runtime type guards when it is read back.
   - **Bad data:** anything corrupt or unrecognised is **backed up** (`…:backup:<timestamp>`) before the app falls back to defaults.
-- **Loading and errors:** `AppLayout` initialises `preferences` first, then `learning` and `dashboard`. It shows a skeleton while loading, and a warning banner if storage is unavailable or full.
+- **Loading and errors:** `AppLayout` initialises `preferences` first, then `learning`, `fitness` and `weight`, then `nutrition` (it needs the gym schedule) and `dashboard`. It shows a skeleton while loading, and a warning banner if storage is unavailable or full.
 
 | Store | Persisted key | Holds |
 | --- | --- | --- |
-| `preferences` (v2) | `preferences` | name, challenge start date, length and time zone, weekly goals, weights, calorie and protein targets, gym days |
-| `learning` (v2) | `learning` | topics, study sessions, study slots, timer state, pinned daily plans (60 days), skipped days, postponed topics |
-| `dashboard` | `daily-log` | per-date ticked schedule items and meals (kept for 400 days) |
+| `preferences` (v4) | `preferences` | name, challenge start date, length and time zone, weekly goals, start/target weight, protein target, optional calorie target, water target, eggs, foods to avoid, grocery preference. v3 → v4 adds the 3 L water target. The v2 → v3 upgrade keeps your values, but clears the old built-in 2,800 kcal default (calories are now optional) and moves the old 115 g default to 120 g |
+| `learning` (v3) | `learning` | topics, study sessions, study slots, earlier study-schedule versions, timer state, pinned daily plans (60 days), skipped days, postponed topics. v2 → v3 adds an empty schedule history and keeps everything else |
+| `fitness` | `fitness` | workout templates, weekly schedule, sessions (sets, notes, timer), pinned day plans, recovery ticks |
+| `nutrition` (v2) | `nutrition` | meal slots, meal options, 7-day rotation, custom foods, per-date meals (pinned) + logs + extras + water + notes, grocery weeks, PG estimates. v1 → v2 keeps everything and adds empty water and notes per day (a backup of the old data is kept) |
+| `weight` | `weight` | weigh-ins |
+| `dashboard` | `daily-log` | per-date ticked non-fitness, non-meal schedule items (wake-up, work, sleep). Meal ticks from before Stage 3 are kept but no longer counted |
+
+All stores use the same two-tab-safe autosave (three-way merge, no echo writes) introduced in Stage 2.1.
 
 ### How the dashboard and the Learning page stay in sync
-Both read the same `learning` store. Completing a topic on either page updates the other at once. The dashboard schedule's study blocks come from `learning.schedule`, and the weekly learning hours come from `learning`'s sessions.
+**Single source of truth:** gym and recovery ticks live only in `fitness`, meal ticks only in `nutrition`, study in `learning`. The dashboard schedule reads from them and its checkboxes call those stores, so a tick on any page shows everywhere at once.
+
+Both the dashboard and the Learning page read the same `learning` store. Completing a topic on either page updates the other at once. The dashboard schedule's study blocks come from `learning.schedule`, and the weekly learning hours come from `learning`'s sessions.
 
 ---
+
+## Accounts and cloud sync (Stage 4)
+
+The app has two modes:
+
+| | Preview mode | Account |
+| --- | --- | --- |
+| When | Not signed in (or Supabase not configured) | Signed in |
+| Data | This browser's localStorage (`my-growth-tracker:<store>`) — exactly as before | The Supabase database, plus a local copy per account (`my-growth-tracker:u:<user id>:<store>`) |
+| Header | "Preview mode · Sign in to sync" | Sync status: Synced · Saving · Pending changes · Offline · Sync failed — Retry |
+
+Signing in, out or switching accounts reloads the app into that account's own storage, so one account's data never appears for another, not even briefly. Nothing renders until sign-in is resolved.
+
+### Supabase setup (development project)
+
+1. **Create a project** at [supabase.com](https://supabase.com) → *New project* (a separate **development** project; region Mumbai is closest). Save the database password in your password manager — it is never needed by the app.
+2. **Keys:** *Project Settings → API*. Copy the **Project URL** and the **anon public** key into a new file `.env.local` in the project root (see `.env.example`):
+   ```
+   VITE_SUPABASE_URL=https://<ref>.supabase.co
+   VITE_SUPABASE_ANON_KEY=<anon public key>
+   ```
+   `.env.local` is git-ignored. **Never** put the `service_role` key or the database password in any `VITE_` variable — those are shipped to the browser.
+3. **Apply the migrations** (all ten, in order) — either:
+   - CLI: `npx supabase login` (opens your browser), `npx supabase link --project-ref <ref>` (asks for the database password in *your* terminal), then `npx supabase db push`; or
+   - Dashboard: *SQL Editor* → run each file in `supabase/migrations/` in file-name order.
+4. **Auth → URL Configuration:** *Site URL* `http://localhost:5173`; *Redirect URLs* add `http://localhost:5173/auth/callback` and `http://localhost:5173/auth/reset` (plus `http://localhost:4173/...` if you use `npm run preview`, and your real domain later).
+5. **Auth → Providers → Email:** enabled. Keep *Confirm email* on (recommended). The built-in email sender is rate-limited (a few emails per hour) — fine for testing; use custom SMTP for real use.
+6. **Realtime:** migration 0010 adds every synced table to the `supabase_realtime` publication. Check *Database → Publications → supabase_realtime* lists them (29 tables). `npm run test:live` then verifies a change on one client reaches another.
+7. **Two test accounts** (never your real one): *Authentication → Users → Add user → Create new user*, tick **Auto Confirm User**, twice (e.g. `growth-test-a@…` and `growth-test-b@…` — any addresses you control or invent; they only need to be unique). Put them in a new git-ignored file `.env.test.local`:
+   ```
+   TEST_USER_A_EMAIL=…
+   TEST_USER_A_PASSWORD=…
+   TEST_USER_B_EMAIL=…
+   TEST_USER_B_PASSWORD=…
+   # optional, an inbox you own, to test registration + the confirmation email:
+   TEST_SIGNUP_EMAIL=…
+   ```
+   These are test-only credentials for your development project; nothing prints them.
+8. Restart `npm run dev`. The header shows *Sign in to sync*. Run `npm run test:live`: every check runs against the project (anything not configured is listed as skipped, never silently passed).
+
+### Google sign-in
+
+1. [Google Cloud Console](https://console.cloud.google.com) → *APIs & Services → Credentials → Create credentials → OAuth client ID* → *Web application*.
+2. *Authorised redirect URI*: `https://<ref>.supabase.co/auth/v1/callback` (shown in Supabase under *Auth → Providers → Google*).
+3. Copy the client ID and secret into *Supabase → Auth → Providers → Google* and enable it. (The secret lives only in Supabase, never in this app.)
+
+### Database types
+
+The sync payloads are typed by the mappers in `src/services/cloud/mappers/*` (each tested against the real schema). To generate full types from your project (after `npx supabase login`): `npx supabase gen types typescript --project-id <ref> > src/types/database.generated.ts`. The project ref is the `<ref>` in your project URL.
+
+### First sign-in: importing this device's data
+
+- **Never automatic.** After the first sign-in, a welcome screen shows a summary of this browser's Preview data (and, if the account already has data, the account's summary side by side), offers a **JSON backup download**, and asks:
+  - New account: **Copy this device's data into my account** or **Start fresh** (defaults: roadmap, study schedule, workout templates and schedule, meal options and rotation, settings).
+  - Account with data (e.g. set up on the phone): **Keep my account's data** or **Add this device's records** — records only on this device are added; the account's settings stay. A record that exists in both places is **combined field by field**: a field filled on one side only takes that value; progress on either side wins (a meal ticked, an item bought, a set done, a topic completed); **personal notes from both sides are kept**; a genuine clash keeps the more recently edited side (or this device's when the account only holds the untouched default).
+  - **"One per …" rules** in the account (one weigh-in per date, one active workout) are resolved instead of failing: the account's weigh-in for that date is kept and this device's value and note are added to its note; this device's active workout is saved as finished (sets kept). Every such decision is listed on screen after the import.
+- **Safe and repeatable:** each record's database id is derived from your account and the app's own id, so retrying after a failure never creates duplicates and all relationships (topic → sessions, workout → exercises → sets, meal → logged foods) are rebuilt. Rows are written in parent-first batches (each batch is one transaction).
+- **Verified:** every written row is read back and compared with the source. Only then is the account marked as set up (`profiles.data_initialized_at`). An interrupted import shows "A previous set-up didn't finish" and can simply be run again.
+- **The Preview data is never changed or deleted.** Sign out to see it again. The choice is remembered per account on this device, so another account signing in on a shared device is asked separately and never gets this data automatically.
+- Nothing syncs (and no defaults are written) until the choice is made.
+
+### Start-up checks
+
+On every start a signed-in account is **locked** (nothing loads, writes or seeds) until its state is confirmed: an already set-up account costs one small request (its profile row) — the full account is only read when the welcome screen is needed. A confirmed new account goes to the welcome screen; offline, an expired session, a server error or a missing profile show *"Your account couldn't be checked"* (Retry, or *Sign in again*) — never an empty account and never defaults.
+
+### Synchronization architecture
+
+```
+Store (Pinia) ── local copy per account (localStorage, two-tab merge as before)
+      │
+      └─ cloud engine (one per store) ── sync_push / sync_pull RPCs ── Postgres (RLS)
+                     ▲                                                   │
+                     └──────────── Realtime "row changed" notice ◄───────┘
+```
+
+- **Records, not blobs:** each store is mapped to the relational tables (`src/services/cloud/mappers/*`): one row per topic, session, slot, template, exercise, set, meal, logged food, water entry, weigh-in… Small immutable snapshots (a pinned day plan, an earlier study schedule, a meal's planned foods, the timer) are `jsonb` columns of their own row.
+- **Push** compares the store with the rows the server last confirmed and sends **only changed rows** (and tombstones for deletions) through `sync_push`, which checks each row's `version` and writes the whole batch in one transaction — or nothing.
+- **Pull** (`sync_pull`) returns rows changed since a cursor (with a 2-minute overlap); it runs on start, on Realtime notices from your other devices (debounced), when the tab becomes visible, on reconnect, and from *Sync now*.
+- **Pending changes survive refreshes, crashes and offline use** in an account-specific **pending queue** (the exact rows or deletions not yet confirmed by the server), saved as you edit and when the page is hidden. On every start a store is rebuilt from *confirmed server rows + this queue* — never from the local copy alone — so a local copy that missed an update (or wasn't saved before the page closed) can't be mistaken for a deletion or an edit. Retries back off (2 s → 60 s) and restart on reconnect. The status never shows *Synced* while anything is unsent, after a failed request, or when this device's storage is full.
+- **First load on a new device** comes from the server. If the server can't be reached, the app shows "Your data couldn't be loaded — Retry" instead of empty defaults, and nothing is written.
+
+### Conflict resolution
+
+| Situation | Result |
+| --- | --- |
+| Different records changed on two devices (e.g. two water entries, two meals) | Both kept |
+| Same record, different fields (digestion note here, availability there) | Merged field by field |
+| Same field on two devices | The later save wins on both devices (the other device adopts it) |
+| Deleted on one device, edited on the other | The edit wins — nothing typed disappears silently |
+| Deleted on one device, untouched on the other | Deleted everywhere, never comes back (tombstones) |
+| Study timer started/stopped on two devices | One timer row per account; the latest change wins |
+| Two devices start a workout | The one already on the server stays active; the other is saved as **finished** with a note, sets kept |
+| Two devices log a weigh-in for the same date | The synced one is kept; a different value is added to its note |
+| Stale tab / delayed or out-of-order response | Rejected by version and merged; older rows never overwrite newer ones |
+
+### Backup and recovery
+
+- *Settings → Account → Export my data (JSON)* downloads exactly what the app shows — taken from the running stores (including changes received from your other devices and changes not sent yet), after saving the pending queue and sending what it can. It refuses (rather than exporting part) if a store isn't loaded.
+- The welcome screen offers a backup of the Preview data before any import.
+- Upgrades of saved data keep a `…:backup:<time>` copy in the browser, as before.
+- Server side: Supabase's own backups (daily on paid plans). Deleting an account: *Supabase → Authentication → Users → Delete user* removes the user and (via `on delete cascade`) all their rows — there is deliberately no delete button in the app yet.
 
 ## Database architecture (Supabase / PostgreSQL)
 
@@ -209,6 +380,28 @@ The migrations in `supabase/migrations/` are **written and verified but not conn
 | `20261220000400_fitness.sql` | `workout_sessions`, `exercises` |
 | `20261220000500_nutrition_and_weight.sql` | `meals`, `weight_history` |
 | `20261221000100_stage2_learning_planner.sql` | **Stage 2:** `profiles` calorie/protein targets and `workout_days`. `learning_topics` week, priority, notes, `is_custom`, `seed_key`. `learning_sessions` `duration_seconds`, `source`, `started_at`. New **`study_slots`** table with RLS |
+| `20261221000200_custom_topic_guides.sql` | Study guide for custom topics |
+| `20261222000100_stage3_fitness_nutrition.sql` | **Stage 3 (tables needed for Stage 4 sync):** see below |
+| `20261224000100_stage4_sync.sql` | **Stage 4:** sync columns (`client_id`, `version`, `deleted_at`, `position`) on every synced table; new tables `study_schedule_versions`, `study_day_plans`, `study_skipped_days`, `study_timer`, `routine_checks`, `nutrition_days`, `grocery_items`; remaining profile settings; constraints aligned with the app's own limits; tombstone-aware unique indexes; `sync_push` / `sync_pull` RPCs; Realtime publication |
+| `20261223000100_stage31_water_notes.sql` | **Stage 3.1:** `profiles.water_target_ml`, `water_entries`, `nutrition_day_notes`, `meals.personal_note`, `pg_food_estimates`, `meal_food_logs.is_user_estimate` |
+
+#### Stage 3 additions (for Stage 4)
+
+| Table / change | Holds | Client model |
+| --- | --- | --- |
+| `profiles` | `calorie_target` now nullable (no default), protein default 120, `eggs_enabled`, `excluded_food_keys`, `grocery_include_optional`; `workout_days` dropped | `Preferences` v3 |
+| `workout_templates`, `template_exercises` | Editable templates; reps or time; rep range check | `WorkoutTemplate`, `Exercise` |
+| `workout_schedule` | One row per weekday: workout / recovery / rest; a template only on gym days | `ScheduleDay` |
+| `fitness_days` | The plan pinned per date + recovery done | `dayPlans`, `recoveryDone` |
+| `workout_sessions` (+cols) | `in_progress` status, `active_seconds`, `running_since`, `is_quick`, template link (set null on delete). **Only one in-progress workout per user** | `WorkoutSession` |
+| `exercises` (+cols), `exercise_sets` | Per-session exercise copy; one row per set (reps, kg, seconds, done) | `SessionExercise`, `ExerciseSet` |
+| `foods` | Custom foods; `kcal`/`protein_g` nullable = not estimated; raw/cooked/ready | `FoodItem` |
+| `meal_slots`, `meal_templates`, `meal_template_items`, `weekly_meal_plan` | Timings, options and the 7-day rotation | `MealSlot`, `MealTemplate`, `WeeklyMealPlan` |
+| `meals` (+cols), `meal_food_logs` | Per-date meal with status (only optional meals may be skipped) and a planned-items snapshot; actual foods eaten and extras with copied nutrient values | `PlannedMeal`, `MealLog`, `LoggedFood` |
+| `grocery_weeks` | Purchased ticks and manual quantities per Monday-start week | `GroceryWeek` |
+| `weight_history` | Bound tightened to 30–250 kg (matches the app) | `WeightEntry` |
+
+All new tables are owner-only with RLS, `updated_at` triggers and same-owner composite foreign keys.
 
 ### Entity relationships
 
@@ -258,23 +451,41 @@ erDiagram
 - **Row Level Security:** **enabled on every table**. Policies for `authenticated` compare against `(select auth.uid())`, and `anon` gets nothing.
 
 ### Verification
-All six migrations were applied in order to a real PostgreSQL engine (PGlite), with a minimal stand-in for Supabase's `auth` schema. These checks passed:
+All ten migrations were applied in order to a real PostgreSQL engine (PGlite), with a minimal stand-in for Supabase's `auth` schema. These checks passed:
 - **Isolation:** user B can't read, insert, update or delete user A's rows in any table.
 - **Ownership:** same-owner FKs block cross-user links.
 - **Access:** `anon` is denied.
 - **Constraints:** the CHECK and unique constraints fire (including the Stage 2 ones: slot time order, `workout_days`, target ranges, `seed_key` per user).
 - **Behaviour:** `updated_at` advances, and the cascades and `set null` behave as designed.
+- **Stage 3:** all 12 new tables isolate users; cross-user links (sets, template items, food logs, schedule) are blocked; a second in-progress workout, skipping a required meal, a template on a recovery day, a time exercise without a duration, a non-Monday grocery week and a 10 kg weigh-in are all rejected; deleting a template keeps workout history.
+- **Stage 3.1:** the 3 new tables isolate users; a 5 L single water entry, a second notes row for the same date, an empty PG estimate and a 100 ml water target are rejected.
+- **Stage 4 (automated, `npm test`):** `sync_push` refuses stale versions, unknown tables and columns, anonymous callers and writes to another user's rows or profile; a batch with one bad row writes nothing; every store's data round-trips through the database unchanged; another user's pull returns nothing.
 
-### Applying them (Stage 3)
+### Local field → table mapping
 
-```bash
-npm i -D supabase
-npx supabase init
-npx supabase start             # local stack (Docker) → applies migrations
-# or a hosted project:
-npx supabase link --project-ref <ref>
-npx supabase db push
-```
+| Store (local) | Field | Table · columns |
+| --- | --- | --- |
+| preferences | all settings | `profiles` (display_name, challenge_start_date, challenge_length_days, timezone, weekly_goal_minutes, weekly_topic_goal, start/target_weight_kg, calorie_target, protein_target_g, water_target_ml, eggs_enabled, excluded_food_keys, grocery_include_optional) |
+| learning | topics (+ `deferrals`) | `learning_topics` (…, notes, guide, completed_at, deferred_until, client_updated_at) |
+| learning | sessions | `learning_sessions` (topic_id FK + topic_client_id, session_date, started_at, duration_seconds, source) |
+| learning | schedule / scheduleHistory | `study_slots` / `study_schedule_versions` (until_date, slots) |
+| learning | dailyPlans / skippedDates / timer | `study_day_plans` / `study_skipped_days` / `study_timer` |
+| daily-log | completedItemIds, completedMealIds (legacy) | `routine_checks` (log_date, item_key, kind) |
+| fitness | templates → exercises | `workout_templates` → `template_exercises` |
+| fitness | schedule | `workout_schedule` |
+| fitness | dayPlans + recoveryDone | `fitness_days` (kind, template_seed, title, recovery_done) |
+| fitness | sessions → exercises → sets | `workout_sessions` (status, running_since, active_ms, …) → `exercises` → `exercise_sets` |
+| nutrition | customFoods / pgEstimates | `foods` / `pg_food_estimates` |
+| nutrition | slots / templates → items / weeklyPlan | `meal_slots` / `meal_templates` → `meal_template_items` / `weekly_meal_plan` |
+| nutrition | days: isWorkoutDay · meals + logs + mealNotes · logged items + extras · water · notes | `nutrition_days` · `meals` (planned_items, status, has_log, items_edited, personal_note) · `meal_food_logs` · `water_entries` · `nutrition_day_notes` |
+| nutrition | grocery | `grocery_items` (week_start, food_key, purchased, adjusted_quantity) |
+| weight | entries | `weight_history` |
+
+Gym, recovery, meals and study are stored only in their own tables — the dashboard checklist (`routine_checks`) holds just the routine items (wake-up, work, sleep), so there is one source of truth. `daily_habits` and `grocery_weeks` (earlier designs) are kept but unused.
+
+### Applying them
+
+See *Accounts and cloud sync › Supabase setup* above (CLI `db push` or the SQL editor). With Docker installed, `npx supabase start` runs a complete local stack instead.
 
 ---
 
@@ -299,16 +510,46 @@ npx supabase db push
    - A weekly goal above the slot hours is rejected.
    - Changing the start date updates the challenge day, the roadmap dates and the plan.
    - The changes survive a refresh.
-10. **Planner unit checks:** the scenarios behind them are listed in the Stage 2.1 notes. They are a scratch script, not part of the repository.
+10. **Automated tests:** `npm test` — 144 tests, Node 22.12+ (tested on 22.23; Node 24 works too). Stage 4.1 adds 18 audit regressions (`cloudLifecycle` and additions to `cloudSync` / `accountSetup`): the exact two-device / repeated-refresh weight loss, stale-copy updates and deletions, all six stores over three refreshes, offline changes and deletions across refreshes, a page closed before the local save, storage full, no false *Synced*, import with same-date weigh-ins / two active workouts / notes / meals / grocery on both sides (and a re-run), export vs app vs database, and every start-up state. Stage 4 added 37 (`cloudMappers`, `cloudSync`, `accountSetup`, `cloudStores`): every store round-trips through a **real PostgreSQL** (PGlite, in-process, all ten migrations, row-level security, the real `sync_push` / `sync_pull`); two-device sync (concurrent water, notes in different fields, same-field edits, delete vs edit, deletions not reappearing, timer, two active workouts); offline + refresh with pending changes; first load offline; account isolation; import (summary, backup, interrupted import + retry, repeat import, relationships and history, start fresh twice, progress on both devices); the real stores syncing between two simulated devices. These use the real SQL but not Supabase's HTTP/Auth/Realtime services.
+    **Live checks** against your Supabase dev project: `npm run test:live` (anonymous access refused, session restore, Realtime between two clients, concurrent edits, user isolation through the REST API and RPCs, cross-user foreign keys refused, expired token, account switching, password reset and callback errors, optional registration). Needs `.env.local` plus `.env.test.local` with `TEST_USER_A_EMAIL`, `TEST_USER_A_PASSWORD`, `TEST_USER_B_EMAIL`, `TEST_USER_B_PASSWORD` (two test users you create in *Authentication → Users → Add user*, "Auto confirm"); skipped otherwise. It deletes the rows it creates.
+    Earlier: 89 tests — the 79 below plus 10 from the final Stage 3.1 corrections: study-schedule history on the dashboard, including days the app wasn't opened, ticks on past days, several edits on one day, refresh, data upgrade, two tabs; and on-demand loading of guides, drills and Chart.js. 79 earlier tests — the 50 from Stage 3 plus 29 for Stage 3.1: water counting, notes, PG estimates, planned vs eaten gaps, monthly analytics, PB improvements, the zero-set check, schedule history (including days the app wasn't opened), weight rounding, data upgrades and two-tab merges. Stage 3: nutrition maths, planned vs consumed, optional meals, grocery quantities, attendance, previous performance and PBs, weight averages and plateau check, preferences upgrade, two-tab merges, and store-level checks for dashboard sync, date rollover, recovery days and refresh persistence with a mocked clock).
+
+### Fitness & Diet (Stage 3)
+11. **Workout:** on a gym day press **Start workout** (on other days open *Train anyway?*). Enter kg and reps for a set and tick it. Pause → the clock stops; Resume. **Refresh** → the workout and sets are still there and the clock continues. **Finish** → it appears in Workout › History, the dashboard gym item is ticked and Fitness shows 1/4. Open the next session of that template: "Last time" shows your sets.
+12. **History:** edit a finished workout (duration, sets, notes) and delete one (asks first). Personal bests update.
+13. **Meals:** tick breakfast on the dashboard → it is ticked on Fitness & Diet, and back. *Edit what I ate* → change paneer to 150 g → protein eaten rises, the plan stays the same. Add an extra food. Skip the night snack → completion % is unchanged. Required meals can't be skipped.
+14. **Settings:** turn eggs on → egg breakfast becomes available; avoid besan → besan meals are swapped. Leave calories empty → "no target set". Ticked meals and past days don't change.
+15. **Grocery:** expand the list, tick items, change a quantity, refresh, reset.
+16. **Weight:** add today's weight → dashboard weight card updates. Edit and delete it. With two or more weigh-ins the chart appears; weekly/monthly tables show averages.
+17. **Recovery / rest days:** set today to Recovery in the schedule → no gym item, a recovery tick, and an optional morning snack instead of pre-workout.
+18. **Date rollover:** covered by `npm test` (mocked midnight); in the browser, data is stored per date so yesterday's ticks stay on yesterday.
+
+### Stage 3.1
+19. **Water:** tap +250 and +500, add a custom amount, *Undo*, then open *Today's entries* and correct one. On a gym day, tick the pre-workout meal: the total rises by 400 ml once ("incl. … with meals"). The dashboard tile shows the same total.
+20. **Notes:** open a meal's details and write a note; write digestion and availability notes; refresh — all still there. Earlier dates appear under *Earlier notes*.
+21. **PG estimate:** tick PG dinner, then add a dal estimate (e.g. 150 kcal, 7 g): eaten protein rises, the dinner row says "incl. your estimate", sabzi stays "not estimated". Clear it to go back.
+22. **Finish check:** start a workout and press *Finish* with nothing logged → it asks first. Log and tick a set → it finishes straight away.
+23. **History:** change a past weekday in the schedule (e.g. Monday → Rest): last Monday still counts as a gym day in Workout › Monthly analytics and *Since day 1*.
+24. **Two tabs:** open the app twice, add water in both at once → both drinks are kept; write digestion in one and availability in the other → both are kept.
 
 ---
 
 ## Roadmap
 
-### Stage 3 (next)
-- Supabase client, env vars (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`), email or OAuth sign-in. *Preview mode* turns off once signed in.
-- Implement `Repository<T>` with Supabase, apply the migrations, and generate DB types.
-- One-time import of the existing localStorage data after first sign-in.
-- Settings page: profile, challenge start date, gym days, nutrition targets (the store actions already exist).
-- Store "today's task" pins and the dashboard checklist server-side.
-- Later stages: Fitness & Diet management (workouts, exercises, meal editing, weigh-ins) and the Progress page.
+### Stage 5 (next)
+- PWA / installable app and fuller offline support (IndexedDB instead of localStorage for the account cache).
+- The Progress page (cross-module trends over the 120 days).
+
+### Known limitations (Stage 4)
+- Live checks (`npm run test:live`) need your development project; until then they're listed as skipped. Browser-only flows (Google sign-in, clicking the email links) are verified by hand — see the checklist in the Stage 4.1 report.
+- The account's local copy and the server-row cache live in localStorage (about 5 MB per site). A full year of detailed logs fits, but if storage fills up the cache is skipped and the next start does a full download. Stage 5 moves this to IndexedDB.
+- Same-field edits on two devices: the later save wins (no side-by-side "choose a version" screen).
+- Account deletion is done in the Supabase dashboard, not in the app.
+- Generated database types aren't committed until the project exists (`npx supabase gen types …`).
+
+### Known limitations (Stage 3 / 3.1)
+- Nutrition values are approximate; PG dal and sabzi are not estimated, so daily calories and protein are **lower bounds** on PG days.
+- Exercises are matched by name for "last time" and personal bests; renaming an exercise starts a new history.
+- Notes can be added for today and the last 7 days the app was opened (a day needs a record); older notes are read-only.
+- Water inside meals is counted only for the water food in a meal (e.g. pre-workout, sattu drink); milk, curd and tea are not counted as water.
+- A month in progress is compared with the whole previous month, and strength progression uses the heaviest logged set (not estimated 1-rep max).

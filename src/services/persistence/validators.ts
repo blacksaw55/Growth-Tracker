@@ -4,15 +4,50 @@
  */
 import type { DailyLog, DailyLogMap } from '@/types/dashboard'
 import type {
+  ResourceLink,
+  TopicGuide,
   LearningState,
   LearningStateV1,
+  LearningStateV2,
   LearningTopic,
   PlanItem,
   StudySession,
   StudySlot,
   StudyTimerState,
 } from '@/types/learning'
-import type { Preferences, PreferencesV1 } from '@/types/preferences'
+import type {
+  DayFitnessPlan,
+  DayKind,
+  Exercise,
+  ExerciseKind,
+  ExerciseSet,
+  FitnessState,
+  ScheduleDay,
+  SessionExercise,
+  WorkoutSession,
+  WorkoutTemplate,
+} from '@/types/fitness'
+import type {
+  DayNotes,
+  DayNutrition,
+  DayNutritionV1,
+  FoodItem,
+  FoodPortion,
+  FoodUnit,
+  GroceryWeek,
+  LoggedFood,
+  MealLog,
+  MealSlot,
+  MealSlotId,
+  MealTemplate,
+  NutritionState,
+  NutritionStateV1,
+  PgEstimate,
+  PlannedMeal,
+  WaterEntry,
+} from '@/types/nutrition'
+import type { Preferences, PreferencesV1, PreferencesV2, PreferencesV3 } from '@/types/preferences'
+import type { WeightEntry, WeightState } from '@/types/weight'
 import { isISODate, isTime, isValidTimeZone } from '@/utils/date'
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -24,6 +59,24 @@ const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Num
 const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every(isString)
 const isIntIn = (v: unknown, min: number, max: number): v is number =>
   isFiniteNumber(v) && Number.isInteger(v) && v >= min && v <= max
+
+function isResource(v: unknown): v is ResourceLink {
+  return isRecord(v) && isString(v.title) && isString(v.url) && isString(v.source)
+}
+
+function isGuide(v: unknown): v is TopicGuide {
+  return (
+    isRecord(v) &&
+    isStringArray(v.objectives) &&
+    isStringArray(v.concepts) &&
+    Array.isArray(v.resources) &&
+    v.resources.every(isResource) &&
+    isStringArray(v.exercises) &&
+    isStringArray(v.interviewQuestions) &&
+    isString(v.outcome) &&
+    isStringArray(v.completionCriteria)
+  )
+}
 
 function isTopic(v: unknown): v is LearningTopic {
   return (
@@ -39,6 +92,7 @@ function isTopic(v: unknown): v is LearningTopic {
     (v.completedAt === null || isString(v.completedAt)) &&
     isString(v.notes) &&
     typeof v.isCustom === 'boolean' &&
+    (v.guide === undefined || isGuide(v.guide)) &&
     isString(v.createdAt) &&
     isString(v.updatedAt)
   )
@@ -101,6 +155,16 @@ export function isLearningStateV1(v: unknown): v is LearningStateV1 {
 }
 
 export function isLearningState(v: unknown): v is LearningState {
+  if (!isLearningStateV2(v)) return false
+  const history = (v as unknown as Record<string, unknown>).scheduleHistory
+  return (
+    isRecord(history) &&
+    Object.entries(history).every(([date, slots]) => isISODate(date) && Array.isArray(slots) && slots.every(isSlot))
+  )
+}
+
+/** Stage 2.1 – 3.1 learning data (no schedule history yet). */
+export function isLearningStateV2(v: unknown): v is LearningStateV2 {
   return (
     isRecord(v) &&
     hasLearningCore(v) &&
@@ -129,7 +193,7 @@ export function isPreferencesV1(v: unknown): v is PreferencesV1 {
   )
 }
 
-export function isPreferences(v: unknown): v is Preferences {
+export function isPreferencesV2(v: unknown): v is PreferencesV2 {
   if (!isPreferencesV1(v)) return false
   const added = v as unknown as Record<string, unknown>
   return (
@@ -139,10 +203,319 @@ export function isPreferences(v: unknown): v is Preferences {
   )
 }
 
+export function isPreferences(v: unknown): v is Preferences {
+  return isPreferencesV3(v) && isIntIn((v as unknown as Record<string, unknown>).waterTargetMl, 0, 20_000)
+}
+
+export function isPreferencesV3(v: unknown): v is PreferencesV3 {
+  return (
+    isRecord(v) &&
+    isString(v.profileName) &&
+    isISODate(v.challengeStartDate) &&
+    isIntIn(v.challengeLengthDays, 1, 366) &&
+    isFiniteNumber(v.startWeightKg) &&
+    isFiniteNumber(v.targetWeightKg) &&
+    (v.calorieTarget === null || isFiniteNumber(v.calorieTarget)) &&
+    isFiniteNumber(v.proteinTargetG) &&
+    isValidTimeZone(v.timeZone) &&
+    isIntIn(v.weeklyGoalMinutes, 0, 7 * 24 * 60) &&
+    isIntIn(v.weeklyTopicGoal, 0, 50) &&
+    typeof v.eggsEnabled === 'boolean' &&
+    isStringArray(v.excludedFoodIds) &&
+    typeof v.groceryIncludeOptional === 'boolean'
+  )
+}
+
 function isDailyLog(v: unknown): v is DailyLog {
   return isRecord(v) && isStringArray(v.completedItemIds) && isStringArray(v.completedMealIds)
 }
 
 export function isDailyLogMap(v: unknown): v is DailyLogMap {
   return isRecord(v) && Object.entries(v).every(([date, log]) => isISODate(date) && isDailyLog(log))
+}
+
+// ── Fitness ─────────────────────────────────────────────────────────────────
+
+const isNullableNumber = (v: unknown): v is number | null => v === null || isFiniteNumber(v)
+const isExerciseKind = (v: unknown): v is ExerciseKind => v === 'reps' || v === 'time'
+const isDayKind = (v: unknown): v is DayKind => v === 'workout' || v === 'recovery' || v === 'rest'
+
+function isExercise(v: unknown): v is Exercise {
+  return (
+    isRecord(v) &&
+    isString(v.id) &&
+    isString(v.name) &&
+    isExerciseKind(v.kind) &&
+    isIntIn(v.sets, 0, 20) &&
+    isIntIn(v.repMin, 0, 100) &&
+    isIntIn(v.repMax, 0, 100) &&
+    isIntIn(v.durationSec, 0, 3600) &&
+    isString(v.notes)
+  )
+}
+
+function isWorkoutTemplate(v: unknown): v is WorkoutTemplate {
+  return isRecord(v) && isString(v.id) && isString(v.name) && isString(v.focus) && Array.isArray(v.exercises) && v.exercises.every(isExercise) && isString(v.updatedAt)
+}
+
+function isScheduleDay(v: unknown): v is ScheduleDay {
+  return isRecord(v) && isString(v.id) && isIntIn(v.weekday, 0, 6) && isDayKind(v.kind) && (v.templateId === null || isString(v.templateId)) && isString(v.title)
+}
+
+function isDayFitnessPlan(v: unknown): v is DayFitnessPlan {
+  return isRecord(v) && isDayKind(v.kind) && (v.templateId === null || isString(v.templateId)) && isString(v.title)
+}
+
+function isExerciseSet(v: unknown): v is ExerciseSet {
+  return (
+    isRecord(v) &&
+    isString(v.id) &&
+    isNullableNumber(v.reps) &&
+    isNullableNumber(v.weightKg) &&
+    isNullableNumber(v.durationSec) &&
+    typeof v.done === 'boolean'
+  )
+}
+
+function isSessionExercise(v: unknown): v is SessionExercise {
+  return (
+    isRecord(v) &&
+    isString(v.id) &&
+    isString(v.name) &&
+    isExerciseKind(v.kind) &&
+    isFiniteNumber(v.targetSets) &&
+    isFiniteNumber(v.repMin) &&
+    isFiniteNumber(v.repMax) &&
+    isFiniteNumber(v.targetDurationSec) &&
+    Array.isArray(v.sets) &&
+    v.sets.every(isExerciseSet) &&
+    typeof v.completed === 'boolean' &&
+    isString(v.notes)
+  )
+}
+
+function isWorkoutSession(v: unknown): v is WorkoutSession {
+  return (
+    isRecord(v) &&
+    isString(v.id) &&
+    isISODate(v.date) &&
+    (v.templateId === null || isString(v.templateId)) &&
+    isString(v.title) &&
+    (v.status === 'in_progress' || v.status === 'completed') &&
+    isString(v.startedAt) &&
+    (v.finishedAt === null || isString(v.finishedAt)) &&
+    isNullableNumber(v.runningSince) &&
+    isFiniteNumber(v.activeMs) &&
+    v.activeMs >= 0 &&
+    Array.isArray(v.exercises) &&
+    v.exercises.every(isSessionExercise) &&
+    isString(v.notes) &&
+    typeof v.quick === 'boolean' &&
+    isString(v.updatedAt)
+  )
+}
+
+export function isFitnessState(v: unknown): v is FitnessState {
+  return (
+    isRecord(v) &&
+    Array.isArray(v.templates) &&
+    v.templates.every(isWorkoutTemplate) &&
+    Array.isArray(v.schedule) &&
+    v.schedule.every(isScheduleDay) &&
+    Array.isArray(v.sessions) &&
+    v.sessions.every(isWorkoutSession) &&
+    isRecord(v.dayPlans) &&
+    Object.entries(v.dayPlans).every(([date, plan]) => isISODate(date) && isDayFitnessPlan(plan)) &&
+    Array.isArray(v.recoveryDone) &&
+    v.recoveryDone.every(isISODate)
+  )
+}
+
+// ── Nutrition ───────────────────────────────────────────────────────────────
+
+const SLOT_IDS = ['pre_workout', 'morning_snack', 'breakfast', 'lunch', 'evening_snack', 'dinner', 'night_snack'] as const
+const isSlotId = (v: unknown): v is MealSlotId => typeof v === 'string' && (SLOT_IDS as readonly string[]).includes(v)
+const isFoodUnit = (v: unknown): v is FoodUnit => v === 'g' || v === 'ml' || v === 'piece'
+const isFoodState = (v: unknown): boolean => v === 'raw' || v === 'cooked' || v === 'ready'
+const FOOD_CATEGORIES = ['dairy', 'grain', 'legume', 'nuts', 'fruit', 'egg', 'pg', 'other']
+
+function isFood(v: unknown): v is FoodItem {
+  return (
+    isRecord(v) &&
+    isString(v.id) &&
+    isString(v.name) &&
+    isFoodUnit(v.unit) &&
+    isFiniteNumber(v.per) &&
+    v.per > 0 &&
+    isNullableNumber(v.kcal) &&
+    isNullableNumber(v.proteinG) &&
+    isFoodState(v.state) &&
+    typeof v.category === 'string' &&
+    FOOD_CATEGORIES.includes(v.category)
+  )
+}
+
+function isPortion(v: unknown): v is FoodPortion {
+  return isRecord(v) && isString(v.foodId) && isFiniteNumber(v.quantity) && v.quantity >= 0 && (v.optional === undefined || typeof v.optional === 'boolean')
+}
+
+function isMealSlot(v: unknown): v is MealSlot {
+  return (
+    isRecord(v) &&
+    isSlotId(v.id) &&
+    isString(v.label) &&
+    isTime(v.time) &&
+    typeof v.optional === 'boolean' &&
+    typeof v.pg === 'boolean' &&
+    (v.days === 'workout' || v.days === 'non-workout' || v.days === 'all')
+  )
+}
+
+function isMealTemplate(v: unknown): v is MealTemplate {
+  return (
+    isRecord(v) &&
+    isString(v.id) &&
+    isSlotId(v.slotId) &&
+    isString(v.name) &&
+    Array.isArray(v.items) &&
+    v.items.every(isPortion) &&
+    isString(v.prep) &&
+    typeof v.requiresEggs === 'boolean' &&
+    typeof v.isCustom === 'boolean'
+  )
+}
+
+function isLoggedFood(v: unknown): v is LoggedFood {
+  return (
+    isRecord(v) &&
+    isString(v.id) &&
+    isString(v.foodId) &&
+    isString(v.name) &&
+    isFoodUnit(v.unit) &&
+    isFiniteNumber(v.per) &&
+    isNullableNumber(v.kcal) &&
+    isNullableNumber(v.proteinG) &&
+    isFoodState(v.state) &&
+    isFiniteNumber(v.quantity) &&
+    v.quantity >= 0
+  )
+}
+
+function isPlannedMeal(v: unknown): v is PlannedMeal {
+  return (
+    isRecord(v) &&
+    isSlotId(v.slotId) &&
+    isString(v.label) &&
+    isTime(v.time) &&
+    typeof v.optional === 'boolean' &&
+    typeof v.pg === 'boolean' &&
+    isString(v.templateId) &&
+    isString(v.name) &&
+    Array.isArray(v.items) &&
+    v.items.every(isLoggedFood) &&
+    isString(v.prep)
+  )
+}
+
+function isMealLog(v: unknown): v is MealLog {
+  return (
+    isRecord(v) &&
+    (v.status === 'pending' || v.status === 'done' || v.status === 'skipped') &&
+    (v.items === null || (Array.isArray(v.items) && v.items.every(isLoggedFood))) &&
+    isString(v.updatedAt)
+  )
+}
+
+function isWaterEntry(v: unknown): v is WaterEntry {
+  return isRecord(v) && isString(v.id) && isFiniteNumber(v.ml) && v.ml > 0 && isString(v.at)
+}
+
+function isDayNotes(v: unknown): v is DayNotes {
+  return isRecord(v) && isString(v.digestion) && isString(v.availability)
+}
+
+function isDayNutrition(v: unknown): v is DayNutrition {
+  if (!isDayNutritionV1(v)) return false
+  const day = v as unknown as Record<string, unknown>
+  return (
+    Array.isArray(day.water) &&
+    day.water.every(isWaterEntry) &&
+    isDayNotes(day.notes) &&
+    isRecord(day.mealNotes) &&
+    Object.entries(day.mealNotes).every(([slot, note]) => isSlotId(slot) && isString(note))
+  )
+}
+
+function isPgEstimate(v: unknown): v is PgEstimate {
+  return isRecord(v) && isNullableNumber(v.kcal) && isNullableNumber(v.proteinG) && isString(v.updatedAt)
+}
+
+function isDayNutritionV1(v: unknown): v is DayNutritionV1 {
+  return (
+    isRecord(v) &&
+    typeof v.isWorkoutDay === 'boolean' &&
+    Array.isArray(v.meals) &&
+    v.meals.every(isPlannedMeal) &&
+    isRecord(v.logs) &&
+    Object.entries(v.logs).every(([slot, log]) => isSlotId(slot) && isMealLog(log)) &&
+    Array.isArray(v.extras) &&
+    v.extras.every(isLoggedFood)
+  )
+}
+
+function isGroceryWeek(v: unknown): v is GroceryWeek {
+  return isRecord(v) && isStringArray(v.purchased) && isRecord(v.adjustments) && Object.values(v.adjustments).every(isFiniteNumber)
+}
+
+export function isNutritionState(v: unknown): v is NutritionState {
+  if (!isNutritionStateBase(v)) return false
+  const state = v as unknown as Record<string, unknown>
+  return (
+    isRecord(state.days) &&
+    Object.values(state.days).every(isDayNutrition) &&
+    isRecord(state.pgEstimates) &&
+    Object.values(state.pgEstimates).every(isPgEstimate)
+  )
+}
+
+/** Stage 3 data (before water, notes and PG estimates). */
+export function isNutritionStateV1(v: unknown): v is NutritionStateV1 {
+  return isNutritionStateBase(v)
+}
+
+function isNutritionStateBase(v: unknown): v is NutritionStateV1 {
+  return (
+    isRecord(v) &&
+    Array.isArray(v.slots) &&
+    v.slots.every(isMealSlot) &&
+    Array.isArray(v.templates) &&
+    v.templates.every(isMealTemplate) &&
+    isRecord(v.weeklyPlan) &&
+    Object.entries(v.weeklyPlan).every(([day, plan]) => /^[0-6]$/.test(day) && isRecord(plan) && Object.entries(plan).every(([slot, id]) => isSlotId(slot) && isString(id))) &&
+    Array.isArray(v.customFoods) &&
+    v.customFoods.every(isFood) &&
+    isRecord(v.days) &&
+    Object.entries(v.days).every(([date, day]) => isISODate(date) && isDayNutritionV1(day)) &&
+    isRecord(v.grocery) &&
+    Object.entries(v.grocery).every(([date, week]) => isISODate(date) && isGroceryWeek(week))
+  )
+}
+
+// ── Weight ──────────────────────────────────────────────────────────────────
+
+function isWeightEntry(v: unknown): v is WeightEntry {
+  return (
+    isRecord(v) &&
+    isString(v.id) &&
+    isISODate(v.date) &&
+    isFiniteNumber(v.weightKg) &&
+    v.weightKg > 0 &&
+    isString(v.note) &&
+    isString(v.createdAt) &&
+    isString(v.updatedAt)
+  )
+}
+
+export function isWeightState(v: unknown): v is WeightState {
+  return isRecord(v) && Array.isArray(v.entries) && v.entries.every(isWeightEntry)
 }

@@ -4,24 +4,25 @@
  * Union values deliberately mirror the CHECK constraints in
  * `supabase/migrations` so a later stage can map rows to these shapes 1:1.
  */
+import type { MealSlotId } from './nutrition'
+
 export type { ProgressSummary } from './common'
 
 /** Matches `daily_habits.category`. */
 export type ScheduleCategory = 'routine' | 'fitness' | 'nutrition' | 'work' | 'learning' | 'rest'
 
-/** Matches `meals.meal_type` (minus the free-form `other`). */
-export type MealType = 'pre_workout' | 'breakfast' | 'lunch' | 'evening_snack' | 'dinner' | 'before_bed'
-
-/** A schedule entry that mirrors a meal card, so ticking one ticks both. */
-export interface ScheduleLink {
-  kind: 'meal'
-  mealId: string
-}
+/**
+ * A schedule entry whose completion lives in another store (single source of
+ * truth): ticking it there or here is the same action.
+ */
+export type ScheduleLink =
+  | { kind: 'meal'; slotId: MealSlotId }
+  | { kind: 'workout' }
+  | { kind: 'recovery' }
 
 export interface UserProfile {
   name: string
   startWeightKg: number
-  currentWeightKg: number
   targetWeightKg: number
 }
 
@@ -56,25 +57,17 @@ export interface ScheduleItem {
   category: ScheduleCategory
   completed: boolean
   link?: ScheduleLink
+  /** Optional items (e.g. the 9:45 PM snack) never lower the completion percentage. */
+  optional?: boolean
 }
 
 export type ScheduleTemplate = Omit<ScheduleItem, 'completed'>
 
-export interface Meal {
-  id: string
-  type: MealType
-  label: string
-  /** 24-hour time, `HH:mm`. */
-  time: string
-  items: string[]
-  calories: number
-  proteinG: number
-  completed: boolean
-}
-
-export type MealTemplate = Omit<Meal, 'completed'>
-
-/** What was ticked on one day. Persisted per date. */
+/**
+ * What was ticked on one day. Persisted per date. Meals and workouts are
+ * tracked by the nutrition and fitness stores; `completedMealIds` only holds
+ * ticks saved before Stage 3 (kept, not counted).
+ */
 export interface DailyLog {
   completedItemIds: string[]
   completedMealIds: string[]
@@ -115,11 +108,3 @@ export interface WeeklySummary {
   daysTracked: number
 }
 
-export interface NutritionSummary {
-  caloriesConsumed: number
-  calorieTarget: number
-  caloriesPlanned: number
-  proteinConsumed: number
-  proteinTarget: number
-  proteinPlanned: number
-}
