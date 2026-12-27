@@ -108,6 +108,12 @@ export const useSyncStore = defineStore('sync', () => {
         },
       )
     }
+    // SUBSCRIBED only means the channel is joined. The server starts listening to
+    // the database a moment later and then sends this notice (also after every
+    // reconnect); a change made in between is never announced, so catch up here.
+    channel.on('system' as never, {}, (message: { status?: string }) => {
+      if (message.status === 'ok') void syncNow()
+    })
     let wasDown = false
     channel.subscribe((status: string) => {
       if (status === 'SUBSCRIBED') {

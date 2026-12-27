@@ -28,9 +28,7 @@ export async function createTestDatabase() {
   for (const file of readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()) {
     await db.exec(readFileSync(join(dir, file), 'utf8'))
   }
-  // Supabase grants table privileges to authenticated by default; RLS then restricts rows.
-  await db.exec(`grant usage on schema public to authenticated;
-    grant select, insert, update, delete on all tables in schema public to authenticated;`)
+  // No table grants here: new Supabase projects give none, so the migrations must (0011).
 
   let queue: Promise<unknown> = Promise.resolve()
   /** Runs SQL as a signed-in user (one at a time: PGlite has one connection). */

@@ -9,7 +9,7 @@ A personal productivity app for a **120-day career and fitness journey**: daily 
 | 2.1 | Study planner, study guides, interview drills, challenge settings, mobile UX | ✅ |
 | 3 | Fitness, diet, nutrition and weight tracking | ✅ |
 | 3.1 | Water, food notes, monthly workout analytics, PG estimates, history fixes | ✅ |
-| 4 | Supabase accounts, cloud database and cross-device sync | ✅ built — live verification needs your dev project (see below) |
+| 4 | Supabase accounts, cloud database and cross-device sync | ✅ built; database, security and sync verified live (Stage 4.2). Browser sign-in, emails and Google still to verify |
 
 > **Preview mode.** There is no sign-in yet. All data is saved in **this browser's localStorage**. A small "Preview mode" marker in the header says so. Clearing site data resets the app.
 
@@ -282,14 +282,14 @@ Signing in, out or switching accounts reloads the app into that account's own st
 ### Supabase setup (development project)
 
 1. **Create a project** at [supabase.com](https://supabase.com) → *New project* (a separate **development** project; region Mumbai is closest). Save the database password in your password manager — it is never needed by the app.
-2. **Keys:** *Project Settings → API*. Copy the **Project URL** and the **anon public** key into a new file `.env.local` in the project root (see `.env.example`):
+2. **Keys:** copy the **Project URL** (the *Connect* button at the top of the project) and the **Publishable key** (*Settings → API Keys*, starts with `sb_publishable_`) into `.env.local` in the project root (template: `.env.example`). A legacy `anon` key also works; Supabase is retiring those in early 2027.
    ```
    VITE_SUPABASE_URL=https://<ref>.supabase.co
-   VITE_SUPABASE_ANON_KEY=<anon public key>
+   VITE_SUPABASE_ANON_KEY=<publishable key>
    ```
-   `.env.local` is git-ignored. **Never** put the `service_role` key or the database password in any `VITE_` variable — those are shipped to the browser.
-3. **Apply the migrations** (all ten, in order) — either:
-   - CLI: `npx supabase login` (opens your browser), `npx supabase link --project-ref <ref>` (asks for the database password in *your* terminal), then `npx supabase db push`; or
+   `.env.local` is git-ignored. **Never** put a secret key (`sb_secret_…`), the `service_role` key or the database password in any `VITE_` variable — those are shipped to the browser.
+3. **Apply the migrations** (all eleven, in order) — either:
+   - CLI: `npx supabase login` (opens your browser), `npx supabase link --project-ref <ref>` (asks for the database password in *your* terminal), `npx supabase db push --dry-run` to preview, then `npx supabase db push`; or
    - Dashboard: *SQL Editor* → run each file in `supabase/migrations/` in file-name order.
 4. **Auth → URL Configuration:** *Site URL* `http://localhost:5173`; *Redirect URLs* add `http://localhost:5173/auth/callback` and `http://localhost:5173/auth/reset` (plus `http://localhost:4173/...` if you use `npm run preview`, and your real domain later).
 5. **Auth → Providers → Email:** enabled. Keep *Confirm email* on (recommended). The built-in email sender is rate-limited (a few emails per hour) — fine for testing; use custom SMTP for real use.
@@ -314,7 +314,7 @@ Signing in, out or switching accounts reloads the app into that account's own st
 
 ### Database types
 
-The sync payloads are typed by the mappers in `src/services/cloud/mappers/*` (each tested against the real schema). To generate full types from your project (after `npx supabase login`): `npx supabase gen types typescript --project-id <ref> > src/types/database.generated.ts`. The project ref is the `<ref>` in your project URL.
+`src/types/database.generated.ts` is generated from the linked development project and types the Supabase client. Run `npm run db:types` after every migration (needs `npx supabase login` and `npx supabase link`).
 
 ### First sign-in: importing this device's data
 
@@ -370,7 +370,7 @@ Store (Pinia) ── local copy per account (localStorage, two-tab merge as befo
 
 ## Database architecture (Supabase / PostgreSQL)
 
-The migrations in `supabase/migrations/` are **written and verified but not connected**.
+The migrations in `supabase/migrations/` are applied to the development project and verified there (Stage 4.2).
 
 | File | Contents |
 | --- | --- |
@@ -384,6 +384,7 @@ The migrations in `supabase/migrations/` are **written and verified but not conn
 | `20261222000100_stage3_fitness_nutrition.sql` | **Stage 3 (tables needed for Stage 4 sync):** see below |
 | `20261224000100_stage4_sync.sql` | **Stage 4:** sync columns (`client_id`, `version`, `deleted_at`, `position`) on every synced table; new tables `study_schedule_versions`, `study_day_plans`, `study_skipped_days`, `study_timer`, `routine_checks`, `nutrition_days`, `grocery_items`; remaining profile settings; constraints aligned with the app's own limits; tombstone-aware unique indexes; `sync_push` / `sync_pull` RPCs; Realtime publication |
 | `20261223000100_stage31_water_notes.sql` | **Stage 3.1:** `profiles.water_target_ml`, `water_entries`, `nutrition_day_notes`, `meals.personal_note`, `pg_food_estimates`, `meal_food_logs.is_user_estimate` |
+| `20261227000100_stage42_explicit_grants.sql` | **Stage 4.2:** explicit table and function permissions: signed-in users only, nothing for `anon`. New Supabase projects no longer grant these automatically |
 
 #### Stage 3 additions (for Stage 4)
 
@@ -451,7 +452,7 @@ erDiagram
 - **Row Level Security:** **enabled on every table**. Policies for `authenticated` compare against `(select auth.uid())`, and `anon` gets nothing.
 
 ### Verification
-All ten migrations were applied in order to a real PostgreSQL engine (PGlite), with a minimal stand-in for Supabase's `auth` schema. These checks passed:
+All eleven migrations were applied in order to a real PostgreSQL engine (PGlite), with a minimal stand-in for Supabase's `auth` schema. These checks passed:
 - **Isolation:** user B can't read, insert, update or delete user A's rows in any table.
 - **Ownership:** same-owner FKs block cross-user links.
 - **Access:** `anon` is denied.
@@ -510,8 +511,8 @@ See *Accounts and cloud sync › Supabase setup* above (CLI `db push` or the SQL
    - A weekly goal above the slot hours is rejected.
    - Changing the start date updates the challenge day, the roadmap dates and the plan.
    - The changes survive a refresh.
-10. **Automated tests:** `npm test` — 144 tests, Node 22.12+ (tested on 22.23; Node 24 works too). Stage 4.1 adds 18 audit regressions (`cloudLifecycle` and additions to `cloudSync` / `accountSetup`): the exact two-device / repeated-refresh weight loss, stale-copy updates and deletions, all six stores over three refreshes, offline changes and deletions across refreshes, a page closed before the local save, storage full, no false *Synced*, import with same-date weigh-ins / two active workouts / notes / meals / grocery on both sides (and a re-run), export vs app vs database, and every start-up state. Stage 4 added 37 (`cloudMappers`, `cloudSync`, `accountSetup`, `cloudStores`): every store round-trips through a **real PostgreSQL** (PGlite, in-process, all ten migrations, row-level security, the real `sync_push` / `sync_pull`); two-device sync (concurrent water, notes in different fields, same-field edits, delete vs edit, deletions not reappearing, timer, two active workouts); offline + refresh with pending changes; first load offline; account isolation; import (summary, backup, interrupted import + retry, repeat import, relationships and history, start fresh twice, progress on both devices); the real stores syncing between two simulated devices. These use the real SQL but not Supabase's HTTP/Auth/Realtime services.
-    **Live checks** against your Supabase dev project: `npm run test:live` (anonymous access refused, session restore, Realtime between two clients, concurrent edits, user isolation through the REST API and RPCs, cross-user foreign keys refused, expired token, account switching, password reset and callback errors, optional registration). Needs `.env.local` plus `.env.test.local` with `TEST_USER_A_EMAIL`, `TEST_USER_A_PASSWORD`, `TEST_USER_B_EMAIL`, `TEST_USER_B_PASSWORD` (two test users you create in *Authentication → Users → Add user*, "Auto confirm"); skipped otherwise. It deletes the rows it creates.
+10. **Automated tests:** `npm test` — 149 tests, Node 22.12+ (tested on 22.23; Node 24 works too). Stage 4.2 adds 5 (`cloudSecurity`: secret keys refused, permissions on every table without automatic grants, profiles for accounts older than the migrations; `cloudStores`: a change made just before Realtime starts listening is still picked up). Stage 4.1 adds 18 audit regressions (`cloudLifecycle` and additions to `cloudSync` / `accountSetup`): the exact two-device / repeated-refresh weight loss, stale-copy updates and deletions, all six stores over three refreshes, offline changes and deletions across refreshes, a page closed before the local save, storage full, no false *Synced*, import with same-date weigh-ins / two active workouts / notes / meals / grocery on both sides (and a re-run), export vs app vs database, and every start-up state. Stage 4 added 37 (`cloudMappers`, `cloudSync`, `accountSetup`, `cloudStores`): every store round-trips through a **real PostgreSQL** (PGlite, in-process, all ten migrations, row-level security, the real `sync_push` / `sync_pull`); two-device sync (concurrent water, notes in different fields, same-field edits, delete vs edit, deletions not reappearing, timer, two active workouts); offline + refresh with pending changes; first load offline; account isolation; import (summary, backup, interrupted import + retry, repeat import, relationships and history, start fresh twice, progress on both devices); the real stores syncing between two simulated devices. These use the real SQL but not Supabase's HTTP/Auth/Realtime services.
+    **Live checks** against your Supabase dev project: `npm run test:live` (anonymous access refused, session restore, Realtime between two clients, concurrent edits, user isolation through the REST API and RPCs, cross-user foreign keys refused, expired token, account switching, password reset and callback errors, optional registration). Needs `.env.local` plus `.env.test.local` with `TEST_USER_A_EMAIL`, `TEST_USER_A_PASSWORD`, `TEST_USER_B_EMAIL`, `TEST_USER_B_PASSWORD` (two test users you create in *Authentication → Users → Add user*, "Auto confirm"); skipped otherwise. `security.live.ts` fills all 29 synced tables with realistic data, loads it on a second session, then checks every table and all 9 cross-table links against a second user and a visitor. Both test accounts must be empty; the suite puts them back as they were.
     Earlier: 89 tests — the 79 below plus 10 from the final Stage 3.1 corrections: study-schedule history on the dashboard, including days the app wasn't opened, ticks on past days, several edits on one day, refresh, data upgrade, two tabs; and on-demand loading of guides, drills and Chart.js. 79 earlier tests — the 50 from Stage 3 plus 29 for Stage 3.1: water counting, notes, PG estimates, planned vs eaten gaps, monthly analytics, PB improvements, the zero-set check, schedule history (including days the app wasn't opened), weight rounding, data upgrades and two-tab merges. Stage 3: nutrition maths, planned vs consumed, optional meals, grocery quantities, attendance, previous performance and PBs, weight averages and plateau check, preferences upgrade, two-tab merges, and store-level checks for dashboard sync, date rollover, recovery days and refresh persistence with a mocked clock).
 
 ### Fitness & Diet (Stage 3)
@@ -545,7 +546,6 @@ See *Accounts and cloud sync › Supabase setup* above (CLI `db push` or the SQL
 - The account's local copy and the server-row cache live in localStorage (about 5 MB per site). A full year of detailed logs fits, but if storage fills up the cache is skipped and the next start does a full download. Stage 5 moves this to IndexedDB.
 - Same-field edits on two devices: the later save wins (no side-by-side "choose a version" screen).
 - Account deletion is done in the Supabase dashboard, not in the app.
-- Generated database types aren't committed until the project exists (`npx supabase gen types …`).
 
 ### Known limitations (Stage 3 / 3.1)
 - Nutrition values are approximate; PG dal and sabzi are not estimated, so daily calories and protein are **lower bounds** on PG days.

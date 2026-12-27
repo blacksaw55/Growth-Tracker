@@ -22,7 +22,17 @@ const { createInitialState: freshNutrition } = await import('@/stores/nutrition'
 const { createDefaultPreferences } = await import('@/stores/preferences')
 
 /** A stand-in for the Supabase client: only Realtime's channel API is used by the sync store. */
-const fakeClient = { channel: () => ({ on() { return this }, subscribe() { return this } }), removeChannel: async () => undefined } as never
+const systemListeners: ((message: { status: string }) => void)[] = []
+const fakeClient = {
+  channel: () => ({
+    on(type: string, _filter: unknown, callback: (message: { status: string }) => void) {
+      if (type === 'system') systemListeners.push(callback)
+      return this
+    },
+    subscribe() { return this },
+  }),
+  removeChannel: async () => undefined,
+} as never
 
 const flush = () => new Promise<void>((r) => setImmediate(r))
 async function settle() {
@@ -102,6 +112,19 @@ describe('stores × cloud sync', () => {
     assert.equal(d.dashboard.schedule.find((i) => i.id === 'wake')?.completed, true)
     // Loading defaults on top of the server's data wrote nothing back.
     assert.equal(d.sync.pendingChanges, 0)
+  })
+
+  it('a change made just before Realtime starts listening is still picked up (found live, Stage 4.2)', async () => {
+    const d = await bootDevice()
+    await waitForSync(d.sync)
+    // Another device saves while the channel is joined but the server isn't listening yet: no notice is ever sent.
+    const [row] = await pg.as<{ id: string; version: number }>(USER, `select id, version::int from public.weight_history where measured_on = '2026-12-21'`)
+    await pg.as(USER, 'select public.sync_push($1::jsonb)', [JSON.stringify([{ table: 'weight_history', id: row!.id, base_version: row!.version, row: { weight_kg: 71.9 } }])])
+    await settle()
+    assert.equal(d.weight.latest?.weightKg, 71.2, 'nothing announced the change')
+    systemListeners.at(-1)!({ status: 'ok' })
+    for (let i = 0; i < 50; i++) await settle()
+    assert.equal(d.weight.latest?.weightKg, 71.9)
   })
 
   it('a new device with no connection shows an error instead of empty data', async () => {

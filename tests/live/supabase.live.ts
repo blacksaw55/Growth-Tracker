@@ -108,6 +108,7 @@ describe('LIVE Supabase (development project)', () => {
   let clientB!: SupabaseClient
   let userA = ''
   let userB = ''
+  let beforeB: { profiles: Record<string, unknown>[]; study_timer: unknown[] } | null = null
   const entryId = `live-test-${Date.now()}`
 
   before(async () => {
@@ -118,6 +119,9 @@ describe('LIVE Supabase (development project)', () => {
     userA = await signIn(laptopA, 'A')
     await signIn(phoneA, 'A')
     userB = await signIn(clientB, 'B')
+    // The import test (B) also writes the settings and the single timer row: remember how they were.
+    const { data } = await clientB.rpc('sync_pull', { p_since: null, p_tables: ['profiles', 'study_timer'] })
+    beforeB = (data as { tables: typeof beforeB } | null)?.tables ?? null
   })
 
   liveIt('anonymous visitors get nothing', async () => {
@@ -154,12 +158,15 @@ describe('LIVE Supabase (development project)', () => {
         void phoneA.removeChannel(channel)
         resolve()
       })
-      channel.subscribe((status: string) => {
-        if (status === 'SUBSCRIBED') {
+      // SUBSCRIBED comes before the server listens to the database; this notice comes after
+      // (the app pulls at this point, so nothing in the gap is missed: see stores/sync.ts).
+      channel.on('system' as never, {}, (message: { status?: string }) => {
+        if (message.status === 'ok') {
           laptop.set({ entries: [...laptop.get().entries, { id: entryId, date: '2020-01-01', weightKg: 70.5, note: 'live test', createdAt: '2020-01-01T02:00:00.000Z', updatedAt: '2020-01-01T02:00:00.000Z' }] })
           void laptop.engine.sync()
         }
       })
+      channel.subscribe()
     })
     await received
     await phone.engine.pull()
@@ -244,7 +251,7 @@ describe('LIVE Supabase (development project)', () => {
     b.set({ entries: [...b.get().entries, { id: 'live-test-w20', date: '2001-12-20', weightKg: 72, note: '', createdAt: '2001-12-20T02:00:00.000Z', updatedAt: '2001-12-20T02:00:00.000Z' }] })
     await b.engine.sync()
     let aState = a.get()
-    for (let reload = 0; reload < 3; reload++) {
+    for (let reload = 0; reload < 4; reload++) {
       a.engine.stop()
       a = engineFor(laptopA, userA, aState, 'weight', storageA)
       await a.engine.start(true)
@@ -356,9 +363,13 @@ describe('LIVE Supabase (development project)', () => {
         // Test-only dates (year 2001) used by day-keyed rows.
         await client.from(table).delete().like('client_id', '2001-%')
       }
+      if (client === clientB && beforeB) {
+        if (!beforeB.study_timer.length) await client.from('study_timer').delete().eq('user_id', userB)
+        const { id: _id, created_at: _created, updated_at: _updated, ...profile } = beforeB.profiles[0]!
+        await client.from('profiles').update(profile).eq('id', userB)
+      }
       await client.auth.signOut()
     }
     await phoneA.auth.signOut()
-    void userB
   })
 })

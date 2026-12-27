@@ -8,7 +8,8 @@
     "build": "vue-tsc -b && vite build",
     "preview": "vite preview",
     "test": "node tests/support/check-node.mjs && node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./tests/support/register.mjs --test --test-reporter=spec \"tests/**/*.test.ts\"",
-    "test:live": "node tests/support/check-node.mjs && node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./tests/support/register.mjs --test --test-reporter=spec --test-concurrency=1 \"tests/live/*.live.ts\""
+    "test:live": "node tests/support/check-node.mjs && node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./tests/support/register.mjs --test --test-reporter=spec --test-concurrency=1 \"tests/live/*.live.ts\"",
+    "db:types": "supabase gen types typescript --remote --schema public > src/types/database.generated.ts"
   },
   "dependencies": {
     "@lucide/vue": "^1.94.0",
@@ -27,6 +28,7 @@
     "@vitejs/devtools-vite": "^0.9.2",
     "@vitejs/plugin-vue": "^6.1.1",
     "@vue/tsconfig": "^0.9.1",
+    "supabase": "^3.8.0",
     "tailwindcss": "^4.3.5",
     "typescript": "~6.0.3",
     "vite": "^8.4.3",
