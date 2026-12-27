@@ -10,6 +10,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import { after, before, describe, it } from 'node:test'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { ServerRow, SyncTable } from '@/services/cloud/rows'
+import type { JourneyState } from '@/types/journey'
+import { fullJourney } from '../support/challengeData'
 import { useRealistically } from '../support/realisticUse'
 import { setupStores } from '../support/storeHarness'
 
@@ -37,6 +39,9 @@ const { createCloudSync } = await import('@/services/cloud/engine')
 const { isPrivilegedKey } = await import('@/services/cloud/apiKey')
 await useRealistically(h, s)
 const source = collectTrackerData(s)
+// Goals, reviews, measurements, photo details and reflections (Stage 5.2), with times written the way the server returns them.
+source.journey = JSON.parse(JSON.stringify({ ...source.journey, ...fullJourney() }), (_k, v: unknown) => (typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v) ? new Date(v).toISOString() : v)) as JourneyState
+source.journey.photos[0]!.measurementId = source.journey.measurements[0]!.id
 h.reset()
 for (const name of ['window', 'document', 'localStorage']) Reflect.deleteProperty(globalThis, name)
 
@@ -45,6 +50,7 @@ const LINKS: [child: SyncTable, column: string][] = [
   ['learning_sessions', 'topic_id'], ['template_exercises', 'template_id'], ['workout_schedule', 'template_id'],
   ['workout_sessions', 'template_id'], ['exercises', 'workout_session_id'], ['exercise_sets', 'exercise_id'],
   ['meal_template_items', 'template_id'], ['weekly_meal_plan', 'template_id'], ['meal_food_logs', 'meal_id'],
+  ['progress_photos', 'measurement_id'],
 ]
 const newClient = () => createClient(env.VITE_SUPABASE_URL!, env.VITE_SUPABASE_ANON_KEY!, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } })
 
@@ -83,7 +89,7 @@ describe('LIVE security and full data, every table', () => {
     mayClean = true
   })
 
-  liveIt('import: realistic data for all six stores reaches every table, and again adds nothing', async () => {
+  liveIt('import: realistic data for every store reaches every table, and again adds nothing', async () => {
     const transport = createSupabaseTransport(a)
     await writeIntoAccount(transport, userA, source, { includeProfile: true, source: 'device_import' })
     const again = await writeIntoAccount(transport, userA, source, { includeProfile: false, source: 'device_import' })
@@ -92,7 +98,7 @@ describe('LIVE security and full data, every table', () => {
     assert.deepEqual(SYNC_TABLES.filter((t) => !rows[t].length), [], 'every table has rows')
   })
 
-  liveIt('a second session loads all six stores exactly as the first saved them', async () => {
+  liveIt('a second session loads every store exactly as the first saved them', async () => {
     const loaded = Object.fromEntries(await Promise.all((Object.keys(MAPPERS) as (keyof typeof MAPPERS)[]).map(async (key) => {
       let state: unknown = null
       const engine = createCloudSync({
@@ -134,7 +140,7 @@ describe('LIVE security and full data, every table', () => {
     }))
   })
 
-  liveIt('rows can’t point at another user’s rows (all 9 links)', async () => {
+  liveIt('rows can’t point at another user’s rows (all 10 links)', async () => {
     await Promise.all(LINKS.map(async ([t, column]) => {
       const original = rows[t].find((r) => (r as Record<string, unknown>)[column])
       assert.ok(original, `${t}.${column}: the sample data uses this link`)

@@ -83,6 +83,8 @@ export interface CloudSyncOptions<S> {
 const PULL_OVERLAP_MS = 2 * 60 * 1000
 const MAX_BATCH = 500
 const MAX_CONFLICT_ROUNDS = 5
+/** How long `start` waits when `startWaitMs` isn't given (the app gives its own, much shorter, budget). */
+const START_WAIT_MS = 3000
 const RETRY_DELAYS_MS = [2000, 5000, 15000, 30000, 60000]
 
 const isDead = (row: Row | undefined | null): boolean => !row || (row.deleted_at !== null && row.deleted_at !== undefined)
@@ -498,7 +500,7 @@ export function createCloudSync<S>(options: CloudSyncOptions<S>) {
         if (cached) {
           // Confirmed rows + this device's own unconfirmed changes (never the stale local copy).
           options.applyState(rebuildFromCache(cache.loadPending() ?? (hasLocalCopy ? null : [])))
-          const timer = setTimeout(usable, options.startWaitMs ?? 0)
+          const timer = setTimeout(usable, options.startWaitMs ?? START_WAIT_MS)
           ;(timer as unknown as { unref?: () => void }).unref?.()
         }
         try {

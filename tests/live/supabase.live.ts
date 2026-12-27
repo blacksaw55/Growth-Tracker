@@ -86,7 +86,7 @@ function cuttable(client: SupabaseClient) {
   return { net, transport: { push: async (c: never) => (guard(), real.push(c)), pull: async (since: string | null, t: never) => (guard(), real.pull(since, t)) } }
 }
 
-function engineFor(client: SupabaseClient, userId: string, initial: unknown, key: keyof typeof MAPPERS = 'weight', storage = deviceStorage(), transport = createSupabaseTransport(client)) {
+function engineFor(client: SupabaseClient, userId: string, initial: unknown, key: keyof typeof MAPPERS = 'weight', storage = deviceStorage(), transport = createSupabaseTransport(client), startWaitMs?: number) {
   let state = clone(initial)
   const engine = createCloudSync({
     store: key,
@@ -97,6 +97,7 @@ function engineFor(client: SupabaseClient, userId: string, initial: unknown, key
     getState: () => state as never,
     applyState: (next) => void (state = clone(next)),
     debounceMs: 0,
+    startWaitMs,
   })
   return { engine, get: () => state as { entries: { id: string; weightKg: number; note: string }[] }, set: (next: unknown) => void (state = clone(next)) }
 }
@@ -269,6 +270,17 @@ describe('LIVE Supabase (development project)', () => {
       assert.ok(aState.entries.some((e) => e.id === 'live-test-w20'), `reload ${reload + 1}: 72 kg still there`)
       assert.equal(a.engine.status().status, 'idle')
     }
+    // As the app opens since 0.5.4: from its own copy at once, and refreshed again before the server has answered.
+    for (let reload = 0; reload < 4; reload++) {
+      a.engine.stop()
+      a = engineFor(laptopA, userA, aState, 'weight', storageA, undefined, 0)
+      await a.engine.start(true)
+      aState = a.get()
+      for (const id of ['live-test-w20', 'live-test-w21']) assert.ok(aState.entries.some((e) => e.id === id), `quick reload ${reload + 1}: ${id} still there`)
+    }
+    await a.engine.sync()
+    assert.equal(a.engine.status().status, 'idle')
+    for (const id of ['live-test-w20', 'live-test-w21']) assert.ok(a.get().entries.some((e) => e.id === id), `after the quick reloads: ${id} still there`)
     const { data } = await laptopA.from('weight_history').select('client_id, deleted_at').in('client_id', ['live-test-w20', 'live-test-w21'])
     assert.equal((data ?? []).filter((r) => !r.deleted_at).length, 2, 'nothing marked deleted on the server')
   })
