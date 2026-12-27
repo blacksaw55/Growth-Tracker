@@ -393,6 +393,10 @@ function goalDays(days: readonly DayRecord[], isMet: (d: DayRecord) => boolean):
   return { met: judged.filter(isMet).length, of: judged.length, goalsKnown: judged.every((d) => d.known) }
 }
 
+/** What was recorded that day, or null when nothing eaten had an estimate: that is unknown, not zero. */
+export const recordedAmount = (d: DayRecord, key: 'proteinG' | 'kcal'): number | null =>
+  !d.nutrition?.logged || (d.nutrition[key] === 0 && d.nutrition.unknownItems > 0) ? null : d.nutrition[key]
+
 export const proteinMet = (d: DayRecord): boolean => !!d.nutrition?.logged && d.nutrition.proteinG >= d.goals.proteinTargetG * PROTEIN_GOAL_SHARE
 export const waterMet = (d: DayRecord): boolean => d.waterMl !== null && d.waterMl >= d.goals.waterTargetMl
 const caloriesMet = (d: DayRecord): boolean =>
@@ -503,14 +507,18 @@ export function summarizePeriod(source: AnalyticsSource, all: readonly DayRecord
 
 export const isConsistent = (d: DayRecord): boolean => d.hasRecord && d.routine.total > 0 && (d.routine.done / d.routine.total) * 100 >= STREAK_PERCENT
 
-/** Days in a row that pass `counts`. Today adds to the current streak once it passes and never breaks it. */
-export function streaks(days: readonly DayRecord[], counts: (d: DayRecord) => boolean = isConsistent): { current: number; longest: number } {
+/** For a learning streak: studied, missed, or null for a free day, which neither adds to the streak nor breaks it. */
+export const studiedDay = (d: DayRecord): boolean | null => (d.studyMinutes > 0 ? true : d.plannedStudyMinutes <= 0 ? null : false)
+
+/** Days in a row that pass `counts`; null skips a day. Today adds to the current streak once it passes and never breaks it. */
+export function streaks(days: readonly DayRecord[], counts: (d: DayRecord) => boolean | null = isConsistent): { current: number; longest: number } {
   let longest = 0
   let run = 0
   let current = 0
   for (const day of days) {
-    if (counts(day)) run += 1
-    else if (!day.isToday) run = 0
+    const counted = counts(day)
+    if (counted) run += 1
+    else if (counted === false && !day.isToday) run = 0
     longest = Math.max(longest, run)
     current = run
   }

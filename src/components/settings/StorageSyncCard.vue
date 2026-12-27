@@ -72,6 +72,7 @@ async function downloadRaw(): Promise<void> {
     <p class="mt-3 text-[11px] text-ink-faint">
       The raw backup holds everything {{ account ? 'this account has' : 'Preview mode has' }} stored on this device, including unsent changes. Other accounts’ data, passwords and sign-in tokens are never included.
       <template v-if="moved?.records">Your earlier browser data was moved here on {{ when(moved.at) }} and checked; the original copy was kept.</template>
+      Backups hold the details of your progress photos, not the pictures.
       Clearing this site’s data in your browser removes changes that haven’t synced yet, so export a backup first.
     </p>
   </BaseCard>

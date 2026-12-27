@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import BarChart from '@/components/common/BarChart.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
 import LineChart from '@/components/common/LineChart.vue'
-import { monthlyBuckets, overdueTopics, streaks, weeklyBuckets, weekStart, type AnalyticsSource, type DayRecord, type PeriodSummary } from '@/services/analytics'
+import { monthlyBuckets, overdueTopics, streaks, studiedDay, weeklyBuckets, weekStart, type AnalyticsSource, type DayRecord, type PeriodSummary } from '@/services/analytics'
 import { chartTheme } from '@/utils/chartTheme'
 import { percent } from '@/utils/progress'
 import ChartBlock from './ChartBlock.vue'
@@ -16,7 +16,7 @@ const l = computed(() => props.now.learning)
 const total = computed(() => props.source.topics.length)
 const done = computed(() => props.source.topics.filter((t) => props.source.completedOn(t) !== null).length)
 const overdue = computed(() => overdueTopics(props.source))
-const streak = computed(() => streaks(props.all, (d) => d.studyMinutes > 0 || d.plannedStudyMinutes <= 0))
+const streak = computed(() => streaks(props.all, studiedDay))
 const hours = (m: number) => Math.round((m / 60) * 10) / 10
 
 const daily = computed(() => {
@@ -44,7 +44,7 @@ const goalHint = computed(() => (l.value.goalKnown ? 'Your weekly goal, for thes
       <MiniStat label="Planned time done" :value="l.plannedMinutes ? `${percent(l.minutes, l.plannedMinutes)}%` : '—'" :hint="`${minutesText(l.plannedMinutes)} planned · studied on ${l.plannedDaysStudied} of ${l.plannedDays} planned days`" />
       <MiniStat label="Topics in this period" :value="String(l.topics)" :hint="before ? `${signed(l.topics - before.learning.topics, String)} vs before` : undefined" />
       <MiniStat label="Roadmap" :value="`${percent(done, total)}%`" :hint="`${done} done, ${total - done} to go`" />
-      <MiniStat label="Learning streak" :value="`${streak.current} days`" :hint="`Longest ${streak.longest}. Free days don’t break it`" />
+      <MiniStat label="Learning streak" :value="`${streak.current} days`" :hint="`Longest ${streak.longest}. Free days don’t count and don’t break it`" />
       <MiniStat label="Most productive day" :value="l.bestWeekday?.name ?? '—'" :hint="l.bestWeekday ? `${minutesText(l.bestWeekday.averageMinutes)} on average` : 'No study time yet'" />
     </dl>
     <details v-if="overdue.length" class="mt-3 rounded-lg border border-line px-3 py-2 text-xs">

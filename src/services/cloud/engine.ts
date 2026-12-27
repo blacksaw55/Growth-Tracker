@@ -155,7 +155,7 @@ export function createCloudSync<S>(options: CloudSyncOptions<S>) {
    * exactly: confirmed rows + these changes.
    */
   function recordPending(): number {
-    const list = changes()
+    const list = changes(true)
     const entries: PendingEntry[] = list.map((c) => ({
       table: c.table,
       clientId: c.table === 'profiles' ? 'me' : String(c.row.client_id),
@@ -219,11 +219,12 @@ export function createCloudSync<S>(options: CloudSyncOptions<S>) {
     else base.delete(key)
   }
 
-  function changes(): SyncChange[] {
+  /** `waiting`: also rows for tables this server doesn't have yet. They can't be sent, but must be kept and shown as unsent. */
+  function changes(waiting = false): SyncChange[] {
     const local = localRecords()
     const out: SyncChange[] = []
     for (const [key, record] of local) {
-      if (!serverTables.has(record.table)) continue
+      if (!waiting && !serverTables.has(record.table)) continue
       const known = base.get(key)?.row
       if (known && !isDead(known) && sameRow(record.row, known)) continue
       out.push({ table: record.table, id: recordId(ctx.userId, record.table, record.clientId), base_version: known ? Number(known.version) : null, row: record.row })
@@ -329,7 +330,7 @@ export function createCloudSync<S>(options: CloudSyncOptions<S>) {
     for (let round = 0; round < MAX_CONFLICT_ROUNDS; round++) {
       const pending = changes()
       report({ pendingChanges: pending.length })
-      if (!pending.length) return 0
+      if (!pending.length) return changes(true).length
       let conflicted = false
       for (let i = 0; i < pending.length; i += MAX_BATCH) {
         const batch = pending.slice(i, i + MAX_BATCH)
@@ -367,7 +368,7 @@ export function createCloudSync<S>(options: CloudSyncOptions<S>) {
       }
       persistBase()
       if (!conflicted) {
-        const left = changes().length
+        const left = changes(true).length
         report({ pendingChanges: left })
         return left
       }
@@ -415,7 +416,7 @@ export function createCloudSync<S>(options: CloudSyncOptions<S>) {
 
   function safePendingCount(): number {
     try {
-      return changes().length
+      return changes(true).length
     } catch {
       return snapshot.pendingChanges
     }

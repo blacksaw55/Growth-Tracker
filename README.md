@@ -289,12 +289,12 @@ Signing in, out or switching accounts reloads the app into that account's own st
    VITE_SUPABASE_ANON_KEY=<publishable key>
    ```
    `.env.local` is git-ignored. **Never** put a secret key (`sb_secret_…`), the `service_role` key or the database password in any `VITE_` variable — those are shipped to the browser.
-3. **Apply the migrations** (all eleven, in order) — either:
+3. **Apply the migrations** (all of them, in file-name order) — either:
    - CLI: `npx supabase login` (opens your browser), `npx supabase link --project-ref <ref>` (asks for the database password in *your* terminal), `npx supabase db push --dry-run` to preview, then `npx supabase db push`; or
    - Dashboard: *SQL Editor* → run each file in `supabase/migrations/` in file-name order.
 4. **Auth → URL Configuration:** *Site URL* `http://localhost:5173`; *Redirect URLs* add `http://localhost:5173/auth/callback` and `http://localhost:5173/auth/reset` (plus `http://localhost:4173/...` if you use `npm run preview`, and your real domain later).
 5. **Auth → Providers → Email:** enabled. Keep *Confirm email* on (recommended). The built-in email sender is rate-limited (a few emails per hour) — fine for testing; use custom SMTP for real use.
-6. **Realtime:** migration 0010 adds every synced table to the `supabase_realtime` publication. Check *Database → Publications → supabase_realtime* lists them (29 tables). `npm run test:live` then verifies a change on one client reaches another.
+6. **Realtime:** migration 0010 adds every synced table to the `supabase_realtime` publication. Check *Database → Publications → supabase_realtime* lists them (35 tables with every migration applied). `npm run test:live` then verifies a change on one client reaches another.
 7. **Two test accounts** (never your real one): *Authentication → Users → Add user → Create new user*, tick **Auto Confirm User**, twice (e.g. `growth-test-a@…` and `growth-test-b@…` — any addresses you control or invent; they only need to be unique). Put them in a new git-ignored file `.env.test.local`:
    ```
    TEST_USER_A_EMAIL=…
@@ -620,3 +620,63 @@ This separates accounts inside the app. It isn't encryption: someone with access
 `npm test` runs everything offline. New in Stage 5: `deviceStorage` (move, interruption, full disk, tabs, isolation), `offline` (restart, reconnect, deletions, expired session), `analytics` (120 days), `reminders`, `pwa`. New in Stage 5.1: `backupPrivacy`, and weight targets over time in `analytics`.
 
 Check by hand on a real phone: install from Chrome on Android and Safari on iPhone; open in flight mode; log water, a workout set and a weigh-in; reconnect and see **Synced**; check the space around the camera cut-out and home bar; turn on a reminder with system notifications.
+
+## Stage 5.2: goals, milestones, body, photos, reflections and PDF reports
+
+The Progress page has eight sections: Overview, Learning, Fitness, Nutrition, Body, Milestones, Reflections and Reports. The section, view and date range are in the address (`/progress?section=body&view=photos&range=month`), so Back and bookmarks work. Unknown values fall back to a default.
+
+### Goals and the starting baseline
+- *Milestones → Goals*. Weight, protein, calorie, water and study targets still live only in Settings; they are shown here from their dated history, not stored twice.
+- Kinds: increase, decrease, stay within a range, complete, consistency and a manual milestone. Study hours, topics, workouts, strength, meals and measurements are read from the existing records. Other goals are logged by hand.
+- A new target applies from today. The original target is kept and shown beside it, and earlier dates are judged against the target of that time.
+- Without a starting value there is no percentage. You can enter one later; it is marked as entered by hand. Nothing is filled in for you.
+- Ranges and averages (attendance, meals) are judged at the deadline. Other goals are reached on the first day the records meet the target.
+
+### Milestones
+- Day 1, 7, 30, 60, 90 and the last day. Other challenge lengths leave out a milestone that is too close to the end.
+- Reaching the date makes a milestone *ready to review*. Only you mark it as reviewed. The review keeps a snapshot of its numbers and lists what was edited in the records afterwards.
+- The final review opens on the last day. Nothing is reset or deleted when the challenge ends.
+
+### Body measurements
+Measure at the same time of day, on bare skin, with the tape flat and not tight, and write down the conditions. Every field is optional. A part you didn't measure is missing, not zero. Values are stored in the unit you typed and converted exactly (1 in = 2.54 cm). A change is not called good or bad, and body fat is only shown if you enter it.
+
+### Progress photos
+- **Before saving, on the device:** the real file format is checked (JPEG, PNG, WebP or whatever the browser can open, up to 25 MB), the photo is turned upright, optionally cropped, and drawn again as a JPEG of at most 1600 px with a 320 px preview. Drawing it again removes camera and GPS details.
+- **In the cloud:** the bucket `progress-photos` is **private**, 5 MB per file, JPEG only. Files are at `<user id>/<file id>.jpg` and `-thumb.jpg`. Four Storage policies allow only the owner to add, read, change or delete them. The app downloads them with your session; it never creates public or signed links.
+- **On the device:** a separate IndexedDB database, by account. A photo waiting to upload always stays until the upload is confirmed. Previews stay until you sign out. Full-size photos stay only if *Settings → Progress photos → Keep full photos on this device* is on. Photos are never in the service worker cache, in localStorage or in the JSON backup.
+- **Replacing** uploads the new photo first and removes the old one after that is confirmed. **Deleting** hides it at once and removes the cloud file as soon as it can be reached.
+- In Preview mode photos exist only in this browser. Importing into an account copies them.
+
+### Reflections, achievements and insights
+Reflections are saved as you type, also offline, and are not sent to any AI service. Achievements and insights are calculated from the records each time and are not stored, so correcting or deleting a record corrects them too. A free study day neither adds to a learning streak nor breaks it. A day whose food has no estimate is shown as unknown in the charts. The recorded average still counts it as 0, and says that real intake was higher.
+
+### Reports and PDF
+Day, week, month, milestone, custom dates or the entire challenge, compared with the previous period, the previous milestone or the first days. Periods of different length are compared by averages. The PDF is made in the browser with [jsPDF](https://github.com/parallax/jsPDF), loaded only when you use it, and also works offline. Reflections, private notes, measurements, photos and your name are left out unless you tick them. Text is selectable, except text in scripts the PDF font lacks (Hindi, emoji), which is drawn as a picture.
+
+### Backups
+| File | Holds |
+|---|---|
+| JSON export | All records, including goals, reviews, measurements, reflections and the *list* of photos. **No pictures** |
+| Photos ZIP (*Settings → Progress photos*) | The photo files that can be opened now |
+| PDF report | A summary to read; it can't be restored |
+
+### Database
+`20261229000100_stage52_transformation.sql` adds `challenge_goals`, `challenge_reviews`, `body_measurements`, `progress_photos` and `weekly_reflections`, each private to its user, plus the photo bucket and its policies. It changes no existing table or row. On a project without it, everything else syncs, these records stay on the device, and the app shows them as not sent yet.
+
+**Applied to the development project on 27 Dec 2026 and checked there** with an empty test account: row security, permissions and Realtime on all five tables; a private bucket that refuses visitors, other folders, other file names, anything but JPEG and files over 5 MB (`tests/live/photos.live.ts`); goals, measurements, reflections and review drafts between two sessions (`tests/live/features.live.ts`); and, in two signed-in Chrome sessions, a photo arriving without a refresh, a photo added offline and uploaded after a refresh and reconnect, deletion, and no photo files left after signing out. Not rerun on this version: `security.live.ts` and `supabase.live.ts`, which need a second empty account.
+
+### Testing
+`npm test` runs everything offline. New: `journey` (calculations and reports over a made-up 120-day challenge), `journeySync` (two devices, offline edits, access rules on a real PostgreSQL engine), `photos` (checks, upload queue, account isolation) and `pdfReport` (page breaks, margins, private parts).
+
+### Limitations
+- HEIC photos open only in browsers that support them (Safari). Elsewhere, choose a JPEG.
+- Goals, reviews and settings have no history from before they were first saved.
+- Data on the device isn't encrypted. Someone using the same browser profile could read it with developer tools.
+- Taking a photo with a phone camera and installing the app have to be checked on a real phone.
+
+## Stage 5.3: report privacy, goal dates and study wording
+
+- **Reports:** `src/services/journey/privacy.ts` takes the private records out *before* a report is built, so no section can mention them. The preview and the PDF are made from that same report. Goals about your body (any goal in the *Body* area or measured by a body measurement) count as measurements. Goal notes, measurement notes and daily notes need *Private notes*; photo captions and photo notes are never printed. Private parts go back to off for every new report: another kind, other dates, or after closing the preview. Your weight and the titles of your other goals are normal parts of a report, so don't put private details in those titles.
+- **Goal dates:** each target counts only while it applied. Progress that already meets a new target is credited on the day that target began. A target reached earlier stays in Achievements after you raise it. Ranges and averages are judged on the deadline by the target that applied that day. The weight target from Settings follows the same rules, and nothing is credited before the first recorded target. A report about an earlier period shows the targets of that period. Dates are worked out from your records; no record is changed.
+- **Study goal:** reached only at or above the goal; 1 to 14 minutes short is "almost", with the minutes; 15 or more shows what was missing. A period that includes today is never called missed.
+- **Tests:** `tests/stage53.test.ts` reads the text back from finished PDF files for all 16 combinations of private parts.

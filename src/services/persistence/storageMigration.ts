@@ -31,7 +31,7 @@ import {
   type JournalEntry,
 } from './deviceStorage'
 
-const STORES = 'preferences|learning|daily-log|fitness|nutrition|weight'
+const STORES = 'preferences|learning|daily-log|fitness|nutrition|weight|journey'
 const DATA_KEY = new RegExp(`^${KEY_PREFIX}(u:[^:]+:)?((${STORES})(:backup:\\d+)?|cloud:(${STORES})(:pending)?)$`)
 /** In localStorage: this browser's data has moved. Guards against re-importing the old copy if IndexedDB is ever lost. */
 export const MOVED_KEY = `${KEY_PREFIX}storage-moved`

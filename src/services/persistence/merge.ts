@@ -12,6 +12,7 @@
  */
 import type { DailyLog, DailyLogMap } from '@/types/dashboard'
 import type { FitnessState } from '@/types/fitness'
+import type { JourneyState } from '@/types/journey'
 import type { LearningState } from '@/types/learning'
 import type { DayNutrition, GroceryWeek, NutritionState } from '@/types/nutrition'
 import type { WeightState } from '@/types/weight'
@@ -171,6 +172,25 @@ export function mergeNutritionState(base: NutritionState, local: NutritionState,
     days: mergeRecord(base.days, local.days, remote.days, mergeDayNutrition),
     grocery: mergeRecord(base.grocery, local.grocery, remote.grocery, mergeGroceryWeek),
     pgEstimates: mergeRecord(base.pgEstimates, local.pgEstimates, remote.pgEstimates),
+  }
+}
+
+/** Like `mergeItem`, and the named fields are merged key by key (e.g. two answers written in two tabs). */
+const mergeWith = <T extends { id: string }>(...nested: (keyof T)[]): Merge<T> => (base, local, remote) => {
+  const merged = mergeItem(base, local, remote)
+  if (!merged || !base || !local || !remote || merged === local || merged === remote) return merged
+  const out = { ...merged }
+  for (const key of nested) out[key] = mergeRecord(base[key] as never, local[key] as never, remote[key] as never) as T[keyof T]
+  return out
+}
+
+export function mergeJourneyState(base: JourneyState, local: JourneyState, remote: JourneyState): JourneyState {
+  return {
+    goals: mergeById(base.goals, local.goals, remote.goals, mergeWith('history', 'progress')),
+    reviews: mergeById(base.reviews, local.reviews, remote.reviews, mergeWith('answers')),
+    measurements: mergeById(base.measurements, local.measurements, remote.measurements, mergeWith('values')),
+    photos: mergeById(base.photos, local.photos, remote.photos),
+    reflections: mergeById(base.reflections, local.reflections, remote.reflections, mergeWith('answers', 'ratings')),
   }
 }
 

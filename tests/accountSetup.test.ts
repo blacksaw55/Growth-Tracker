@@ -32,7 +32,7 @@ const count = async (userId: string, table: string) => (await pg.as<{ n: number 
 /** What a new device would load for the account (decoded from the server). */
 async function loadAccount(userId: string): Promise<Data> {
   const out: Record<string, unknown> = {}
-  for (const key of ['preferences', 'learning', 'daily-log', 'fitness', 'nutrition', 'weight'] as const) {
+  for (const key of ['preferences', 'learning', 'daily-log', 'fitness', 'nutrition', 'weight', 'journey'] as const) {
     let state: unknown = null
     const engine = createCloudSync({
       store: key,
@@ -56,6 +56,7 @@ const defaults = (): Data => ({
   fitness: freshFitness(),
   nutrition: freshNutrition(),
   weight: { entries: [] },
+  journey: { goals: [], reviews: [], measurements: [], photos: [], reflections: [] },
 })
 
 let preview: Data

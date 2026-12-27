@@ -1,6 +1,6 @@
 import type { AuthError, Session, User } from '@supabase/supabase-js'
 import { defineStore } from 'pinia'
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import type { DataSummary, SetupDecision } from '@/services/cloud/accountSetup'
 import { cloudConfig } from '@/services/cloud/config'
 import { getSupabase, type AppSupabaseClient } from '@/services/cloud/supabase'
@@ -64,6 +64,11 @@ export const useAuthStore = defineStore('auth', () => {
   const storageError = ref<string | null>(null)
   /** Working from this device's copy: the server hasn't confirmed the session since this page opened. */
   const unverified = ref(false)
+  // After an offline refresh with a login that is still valid, supabase-js reports nothing on reconnecting.
+  // A sync completed since this page opened is the proof: the server accepted this account's own token.
+  // (A time from before that is only what this device remembered.)
+  const openedAt = Date.now()
+  watch(() => useSyncStore().lastSyncedAt, (at) => { if (at && Date.parse(at) >= openedAt && unverified.value && session.value) unverified.value = false })
   let client: AppSupabaseClient | null = null
   let readyPromise: Promise<void> | null = null
 
@@ -180,7 +185,7 @@ export const useAuthStore = defineStore('auth', () => {
     } catch {
       decided = false
     }
-    const previewDataOnDevice = deviceStorage().keys().some((k) => /^my-growth-tracker:(preferences|learning|fitness|nutrition|weight|daily-log)$/.test(k))
+    const previewDataOnDevice = deviceStorage().keys().some((k) => /^my-growth-tracker:(preferences|learning|fitness|nutrition|weight|daily-log|journey)$/.test(k))
     const uid = user.value.id
     const known = wasReadyHere(uid)
     const checking = decideSetup(createSupabaseTransport(client), { previewDataOnDevice, decided })
@@ -294,6 +299,8 @@ export const useAuthStore = defineStore('auth', () => {
     } catch {
       // Pending changes stay on this device for this account and sync at the next sign-in.
     }
+    // Private photos already in the cloud don't stay on a signed-out device (unless you chose to keep them here).
+    if (user.value) await within(import('./photos').then((m) => m.dropCachedPhotos(user.value!.id)).catch(() => undefined), 4000, undefined)
     await sync.deactivate()
     if (client) await within(client.auth.signOut({ scope: 'local' }).catch(() => null), 4000, null)
     // Signing out must work offline too: no session may stay on this device.

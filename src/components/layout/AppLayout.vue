@@ -7,6 +7,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useSyncStore } from '@/stores/sync'
 import { useDashboardStore } from '@/stores/dashboard'
 import { useFitnessStore } from '@/stores/fitness'
+import { useJourneyStore } from '@/stores/journey'
 import { useLearningStore } from '@/stores/learning'
 import { useNutritionStore } from '@/stores/nutrition'
 import { usePreferencesStore } from '@/stores/preferences'
@@ -23,7 +24,8 @@ const dashboard = useDashboardStore()
 const fitness = useFitnessStore()
 const nutrition = useNutritionStore()
 const weight = useWeightStore()
-const stores = [preferences, learning, fitness, nutrition, weight, dashboard]
+const journey = useJourneyStore()
+const stores = [preferences, learning, fitness, nutrition, weight, dashboard, journey]
 
 const settled = (status: string) => status === 'ready' || status === 'error'
 const ready = computed(() => stores.every((s) => settled(s.status)))
@@ -39,9 +41,11 @@ onMounted(async () => {
   // Preferences first: the other stores derive dates and plans from them.
   await preferences.init()
   // Nutrition needs the workout schedule (gym day or not) to plan today's meals.
-  await Promise.all([learning.init(), fitness.init(), weight.init()])
+  await Promise.all([learning.init(), fitness.init(), weight.init(), journey.init()])
   await Promise.all([nutrition.init(), dashboard.init()])
   if (stores.every((s) => s.status === 'ready')) useRemindersStore().start()
+  // Photos left waiting (offline, or the app was closed mid-upload) go up without opening the photo page.
+  if (sync.mode === 'account' && journey.status === 'ready') void import('@/stores/photos').then(({ usePhotosStore }) => usePhotosStore().init()).catch(() => undefined)
 })
 </script>
 

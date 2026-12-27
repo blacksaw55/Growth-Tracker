@@ -256,6 +256,7 @@ export const usePreferencesStore = defineStore('preferences', () => {
     /** The goals that applied on a date (`known: false` before goals were recorded). */
     goalsOn: (date: string) => goalsOn(preferences.value.goalHistory, date, currentGoals(preferences.value)),
     /** Dates from which each recorded set of goals applied. */
+    goalHistory: computed(() => preferences.value.goalHistory),
     goalChangeDates: computed(() => Object.keys(preferences.value.goalHistory).sort()),
     setGoals,
     setProfileName,

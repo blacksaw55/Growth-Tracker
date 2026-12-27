@@ -10,6 +10,7 @@ import GoalsSettingsCard from '@/components/settings/GoalsSettingsCard.vue'
 import InstallAppCard from '@/components/settings/InstallAppCard.vue'
 import MealTimesCard from '@/components/settings/MealTimesCard.vue'
 import RemindersCard from '@/components/settings/RemindersCard.vue'
+import PhotoStorageCard from '@/components/settings/PhotoStorageCard.vue'
 import StorageSyncCard from '@/components/settings/StorageSyncCard.vue'
 </script>
 
@@ -38,5 +39,7 @@ import StorageSyncCard from '@/components/settings/StorageSyncCard.vue'
     <InstallAppCard />
 
     <StorageSyncCard />
+
+    <PhotoStorageCard />
   </div>
 </template>

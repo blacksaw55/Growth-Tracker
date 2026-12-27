@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import BarChart from '@/components/common/BarChart.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
-import { CALORIE_TOLERANCE, PROTEIN_GOAL_SHARE, weekStart, type DayRecord, type PeriodSummary } from '@/services/analytics'
+import { CALORIE_TOLERANCE, PROTEIN_GOAL_SHARE, recordedAmount, weekStart, type DayRecord, type PeriodSummary } from '@/services/analytics'
 import { chartTheme } from '@/utils/chartTheme'
 import { percent } from '@/utils/progress'
 import ChartBlock from './ChartBlock.vue'
@@ -25,10 +25,13 @@ const blocks = computed(() => {
       rows: chart.value.points.map((p, i) => [p.title, data[i] === null ? 'Not recorded' : text(data[i] as number), ...(goal ? [goal[i] === null ? 'No target' : text(goal[i] as number)] : [])]),
     }
   }
-  const food = (pick: (x: NonNullable<DayRecord['nutrition']>) => number): Pick => (d) => (d.nutrition?.logged ? pick(d.nutrition) : null)
+  const food = (key: 'proteinG' | 'kcal'): Pick => (d) => {
+    const amount = recordedAmount(d, key)
+    return amount === null ? null : Math.round(amount)
+  }
   return [
-    make('Protein', 'Protein', food((x) => Math.round(x.proteinG)), (d) => d.goals.proteinTargetG, grams, (v) => `${v} g`, 'No food logged in this period.'),
-    make('Recorded calories', 'Calories', food((x) => Math.round(x.kcal)), props.days.some((d) => d.goals.calorieTarget) ? (d) => d.goals.calorieTarget : null, kcal, String, 'No food logged in this period.'),
+    make('Protein', 'Protein', food('proteinG'), (d) => d.goals.proteinTargetG, grams, (v) => `${v} g`, 'No food logged in this period.'),
+    make('Recorded calories', 'Calories', food('kcal'), props.days.some((d) => d.goals.calorieTarget) ? (d) => d.goals.calorieTarget : null, kcal, String, 'No food logged in this period.'),
     make('Water', 'Water', (d) => d.waterMl || null, (d) => d.goals.waterTargetMl, litres, (v) => `${v / 1000} L`, 'No water logged in this period.'),
     make('Planned meals eaten', 'Meals', (d) => (d.nutrition?.mealsPlanned ? percent(d.nutrition.mealsDone, d.nutrition.mealsPlanned) : null), null, (v) => `${Math.round(v)}%`, (v) => `${v}%`, 'No meals recorded in this period.'),
   ]

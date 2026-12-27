@@ -337,7 +337,7 @@ describe('LIVE Supabase (development project)', () => {
     const d = engineFor(laptopA, userA, { entries: [] })
     await d.engine.start(false)
     const ready2 = { status: 'ready', exportState: () => ({}) as never }
-    const exported = collectTrackerData({ preferences: ready2, learning: ready2, dashboard: ready2, fitness: ready2, nutrition: ready2, weight: { status: 'ready', exportState: () => clone(d.get()) as never } } as never)
+    const exported = collectTrackerData({ preferences: ready2, learning: ready2, dashboard: ready2, fitness: ready2, nutrition: ready2, journey: ready2, weight: { status: 'ready', exportState: () => clone(d.get()) as never } } as never)
     const { data } = await laptopA.from('weight_history').select('client_id').is('deleted_at', null)
     assert.deepEqual(exported.weight.entries.map((e) => e.id).sort(), (data ?? []).map((r) => r.client_id).sort())
   })

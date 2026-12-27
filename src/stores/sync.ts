@@ -36,7 +36,7 @@ function localCache(userId: string, store: string) {
     }
   }
   return {
-    load: () => read<{ cursor: string | null; rows: never[] }>(key),
+    load: () => read<{ cursor: string | null; rows: never[]; tables?: SyncTable[] }>(key),
     save: (value: unknown) => deviceStorage().setItem(key, JSON.stringify(value)),
     loadPending: () => read<PendingEntry[]>(pendingKey),
     savePending: (entries: PendingEntry[]) => deviceStorage().setItem(pendingKey, JSON.stringify(entries)),
@@ -127,8 +127,9 @@ export const useSyncStore = defineStore('sync', () => {
     )
     channel = client.channel(`mgt-sync-${uid}`)
     for (const table of SYNC_TABLES) {
-      // Listening to a table the database doesn't have would break the whole channel. Goal changes also change the profile, which is announced.
-      if (OPTIONAL_TABLES.includes(table)) continue
+      // Listening to a table the database doesn't have would break the whole channel, so a
+      // newer table is added once an earlier sync on this device has seen that it exists.
+      if (OPTIONAL_TABLES.includes(table) && !localCache(uid, STORE_OF_TABLE.get(table) ?? '').load()?.tables?.includes(table)) continue
       channel.on(
         'postgres_changes' as never,
         { event: '*', schema: 'public', table, filter: table === 'profiles' ? `id=eq.${uid}` : `user_id=eq.${uid}` },

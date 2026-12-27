@@ -11,6 +11,7 @@ import { createInitialState as createFitness } from '@/stores/fitness'
 import { createInitialState as createLearning } from '@/stores/learning'
 import { createInitialState as createNutrition } from '@/stores/nutrition'
 import { createDefaultPreferences } from '@/stores/preferences'
+import { emptyJourney } from '@/types/journey'
 
 /**
  * First sign-in on this device. Shows what this device holds (Preview mode)
@@ -40,6 +41,7 @@ const rows = (s: DataSummary) =>
     ['Water entries', s.waterEntries],
     ['Notes', s.notes],
     ['Weigh-ins', s.weighIns],
+    ['Goals, measurements, photos and reviews', s.personalRecords],
     ['Custom foods', s.customFoods],
   ] as const
 
@@ -53,6 +55,7 @@ function withDefaults(partial: Partial<TrackerData>): TrackerData {
     fitness: partial.fitness ?? createFitness(),
     nutrition: partial.nutrition ?? createNutrition(),
     weight: partial.weight ?? { entries: [] },
+    journey: partial.journey ?? emptyJourney(),
   }
 }
 
@@ -81,6 +84,12 @@ async function run(kind: 'import' | 'fresh' | 'merge' | 'keep'): Promise<void> {
         overlap: kind === 'merge' ? 'newer' : 'cloud',
         onProgress: (p) => (progress.value = p),
       })
+      // Preview photos: their files are copied to this account's own storage on this device, then uploaded.
+      const photoIds = kind === 'fresh' ? [] : data.journey.photos.map((p) => p.fileId)
+      if (photoIds.length) {
+        const [{ copyFiles }, { accountNamespace }] = await Promise.all([import('@/services/photos/photoFiles'), import('@/services/persistence')])
+        await copyFiles('', accountNamespace(userId), photoIds)
+      }
       if (result.notes.length) resolved.value = { added: result.added, merged: result.merged, notes: [...new Set(result.notes)] }
     }
     // Remember the choice for this account on this device (the Preview data itself is untouched).

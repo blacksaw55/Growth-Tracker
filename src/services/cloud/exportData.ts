@@ -17,6 +17,7 @@ export interface ExportSources {
   fitness: Exportable<TrackerData['fitness']>
   nutrition: Exportable<TrackerData['nutrition']>
   weight: Exportable<TrackerData['weight']>
+  journey: Exportable<TrackerData['journey']>
 }
 
 /** Throws if any store isn't loaded (an export must never be partial). */
@@ -30,5 +31,6 @@ export function collectTrackerData(stores: ExportSources): TrackerData {
     fitness: stores.fitness.exportState(),
     nutrition: stores.nutrition.exportState(),
     weight: stores.weight.exportState(),
+    journey: stores.journey.exportState(),
   }
 }

@@ -30,6 +30,7 @@ export async function setupStores(nowIso: string) {
   const { useFitnessStore } = await import('@/stores/fitness')
   const { useNutritionStore } = await import('@/stores/nutrition')
   const { useWeightStore } = await import('@/stores/weight')
+  const { useJourneyStore } = await import('@/stores/journey')
   const { useDashboardStore } = await import('@/stores/dashboard')
 
   const flush = () => new Promise<void>((resolve) => setImmediate(resolve))
@@ -46,9 +47,10 @@ export async function setupStores(nowIso: string) {
       nutrition: useNutritionStore(),
       weight: useWeightStore(),
       dashboard: useDashboardStore(),
+      journey: useJourneyStore(),
     }
     await stores.preferences.init()
-    await Promise.all([stores.learning.init(), stores.fitness.init(), stores.weight.init()])
+    await Promise.all([stores.learning.init(), stores.fitness.init(), stores.weight.init(), stores.journey.init()])
     await Promise.all([stores.nutrition.init(), stores.dashboard.init()])
     await flush()
     return stores

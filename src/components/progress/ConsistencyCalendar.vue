@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import BaseCard from '@/components/common/BaseCard.vue'
-import { calendar, DAY_STATE_LABELS, type AnalyticsSource, type CalendarDay, type CalendarFilter, type DayRecord, type DayState } from '@/services/analytics'
+import { recordedAmount, calendar, DAY_STATE_LABELS, type AnalyticsSource, type CalendarDay, type CalendarFilter, type DayRecord, type DayState } from '@/services/analytics'
 import { addDaysISO, formatLongDate, parseISODate, weekdayOf } from '@/utils/date'
 import { grams, kcal, kg, litres, minutesText, shortDate } from './format'
 
@@ -77,15 +77,19 @@ const details = computed(() => {
     ? `${d.workoutTitle ?? 'Workout'} — done${d.workout === 'quick' ? ' (ticked, no sets logged)' : ''}`
     : d.planKind === 'workout' ? `${d.planTitle} — ${d.isToday ? 'not done yet' : 'not done'}`
       : `${d.planTitle || 'Rest'}${d.planKind === 'recovery' ? (d.recoveryDone ? ' — done' : ' — not ticked') : ''}`
-  const food = (amount: string) => (n?.logged ? `${n.unknownItems ? 'at least ' : ''}${amount}` : 'Not recorded')
+  const amount = (key: 'proteinG' | 'kcal', text: (v: number) => string) => {
+    const known = recordedAmount(d, key)
+    if (known === null) return n?.logged ? 'No estimate for this food' : 'Not recorded'
+    return `${n?.unknownItems ? 'at least ' : ''}${text(known)}`
+  }
   return [
     ['Routine tasks', d.hasRecord ? `${d.routine.done} of ${d.routine.total}` : 'Nothing recorded'],
     ['Study', `${minutesText(d.studyMinutes)}${d.plannedStudyMinutes ? ` of ${minutesText(d.plannedStudyMinutes)} planned` : ' (free day)'}`],
     ['Topics completed', d.topics.length ? d.topics.join(', ') : 'None'],
     ['Workout', workout],
     ['Meals', n ? `${n.mealsDone} of ${n.mealsPlanned}` : 'Not recorded'],
-    ['Protein', food(grams(n?.proteinG ?? 0))],
-    ['Calories', food(kcal(n?.kcal ?? 0))],
+    ['Protein', amount('proteinG', grams)],
+    ['Calories', amount('kcal', kcal)],
     ['Water', d.waterMl === null ? 'Not recorded' : litres(d.waterMl)],
     ['Weight', d.weightKg === null ? 'No weigh-in' : kg(d.weightKg)],
   ] as [string, string][]

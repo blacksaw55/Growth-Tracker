@@ -14,6 +14,7 @@
  */
 import type { DailyLogMap } from '@/types/dashboard'
 import type { FitnessState } from '@/types/fitness'
+import type { JourneyState } from '@/types/journey'
 import type { LearningState } from '@/types/learning'
 import type { NutritionState } from '@/types/nutrition'
 import type { Preferences } from '@/types/preferences'
@@ -30,9 +31,10 @@ export interface TrackerData {
   fitness: FitnessState
   nutrition: NutritionState
   weight: WeightState
+  journey: JourneyState
 }
 
-export const STORE_KEYS: StoreKey[] = ['preferences', 'learning', 'daily-log', 'fitness', 'nutrition', 'weight']
+export const STORE_KEYS: StoreKey[] = ['preferences', 'learning', 'daily-log', 'fitness', 'nutrition', 'weight', 'journey']
 
 export interface DataSummary {
   challengeStart: string | null
@@ -45,6 +47,7 @@ export interface DataSummary {
   waterEntries: number
   notes: number
   weighIns: number
+  personalRecords: number
   customFoods: number
   checklistDays: number
 }
@@ -62,6 +65,7 @@ export function summarize(data: Partial<TrackerData>): DataSummary {
     waterEntries: days.reduce((sum, d) => sum + (d.water?.length ?? 0), 0),
     notes: days.reduce((sum, d) => sum + Object.keys(d.mealNotes ?? {}).length + (d.notes?.digestion ? 1 : 0) + (d.notes?.availability ? 1 : 0), 0),
     weighIns: data.weight?.entries.length ?? 0,
+    personalRecords: Object.values(data.journey ?? {}).reduce((sum, list) => sum + list.length, 0),
     customFoods: data.nutrition?.customFoods.length ?? 0,
     checklistDays: Object.keys(data['daily-log'] ?? {}).length,
   }
@@ -70,7 +74,7 @@ export function summarize(data: Partial<TrackerData>): DataSummary {
 /** True when the summary shows anything the user created or logged. */
 export function hasProgress(s: DataSummary): boolean {
   return (
-    s.topicsCompleted + s.customTopics + s.studySessions + s.workouts + s.nutritionDays + s.waterEntries + s.notes + s.weighIns + s.customFoods + s.checklistDays > 0
+    s.topicsCompleted + s.customTopics + s.studySessions + s.workouts + s.nutritionDays + s.waterEntries + s.notes + s.weighIns + s.personalRecords + s.customFoods + s.checklistDays > 0
   )
 }
 
@@ -280,6 +284,8 @@ export async function writeIntoAccount(
 
 /** Text columns holding the user's own words: never dropped, combined when both sides wrote something. */
 const NOTE_COLUMNS = new Set(['notes', 'personal_note', 'digestion', 'availability'])
+/** Entries by question or date: both sides' entries are kept; for the same key the newer side wins. */
+const MERGED_COLUMNS = new Set(['answers', 'ratings', 'progress', 'target_history'])
 /** Progress flags: "done" on either device wins. */
 const PROGRESS_FLAGS = new Set(['is_done', 'purchased', 'recovery_done', 'has_log', 'is_completed', 'items_edited'])
 /** "Not started" values that any real progress replaces. */
@@ -328,6 +334,8 @@ function mergeForImport(record: CloudRecord, existing: ServerRow, accountSource:
       value = mine
     } else if (isEmptyValue(column, mine)) {
       value = theirs
+    } else if (MERGED_COLUMNS.has(column)) {
+      value = deviceNewer ? { ...(theirs as object), ...(mine as object) } : { ...(mine as object), ...(theirs as object) }
     } else if (NOTE_COLUMNS.has(column) && typeof mine === 'string' && typeof theirs === 'string') {
       value = theirs.includes(mine) ? theirs : `${theirs}\n${mine}`
       notes.push(`Kept both notes for ${describeRecord(record)}.`)

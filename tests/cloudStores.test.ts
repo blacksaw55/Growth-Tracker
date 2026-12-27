@@ -87,6 +87,7 @@ describe('stores × cloud sync', () => {
       fitness: freshFitness(),
       nutrition: freshNutrition(),
       weight: { entries: [] },
+      journey: { goals: [], reviews: [], measurements: [], photos: [], reflections: [] },
     }, { includeProfile: true, source: 'defaults' })
     const d = await bootDevice()
     for (const store of [d.preferences, d.learning, d.fitness, d.nutrition, d.weight, d.dashboard]) assert.equal(store.status, 'ready', store.persistError ?? '')

@@ -67,7 +67,7 @@ describe('offline with an account', () => {
 
   it('starts from this device’s copy, logs in every module, and keeps it over repeated offline restarts', async () => {
     const seed = await h.boot()
-    await writeIntoAccount(pg.transportFor(USER).transport, USER, clone({ preferences: seed.preferences.exportState(), learning: seed.learning.exportState(), 'daily-log': seed.dashboard.exportState(), fitness: seed.fitness.exportState(), nutrition: seed.nutrition.exportState(), weight: seed.weight.exportState() }), { includeProfile: true, source: 'defaults' })
+    await writeIntoAccount(pg.transportFor(USER).transport, USER, clone({ preferences: seed.preferences.exportState(), learning: seed.learning.exportState(), 'daily-log': seed.dashboard.exportState(), fitness: seed.fitness.exportState(), nutrition: seed.nutrition.exportState(), weight: seed.weight.exportState(), journey: seed.journey.exportState() }), { includeProfile: true, source: 'defaults' })
     await phone.open()
     await phone.close()
     await laptop.open()

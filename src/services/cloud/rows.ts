@@ -39,6 +39,11 @@ export const SYNC_TABLES = [
   'nutrition_day_notes',
   'grocery_items',
   'weight_history',
+  'challenge_goals',
+  'challenge_reviews',
+  'body_measurements',
+  'progress_photos',
+  'weekly_reflections',
 ] as const
 
 export type SyncTable = (typeof SYNC_TABLES)[number]
@@ -47,7 +52,7 @@ export type SyncTable = (typeof SYNC_TABLES)[number]
  * Tables added after Stage 4. If a database doesn't have one yet, the rest
  * still syncs and those rows wait on this device (see `supabaseTransport`).
  */
-export const OPTIONAL_TABLES: readonly SyncTable[] = ['goal_versions']
+export const OPTIONAL_TABLES: readonly SyncTable[] = ['goal_versions', 'challenge_goals', 'challenge_reviews', 'body_measurements', 'progress_photos', 'weekly_reflections']
 
 /** Column → value, as sent to / received from the database (JSON). */
 export type Row = Record<string, unknown>

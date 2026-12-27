@@ -14,6 +14,225 @@ export type Database = {
   }
   public: {
     Tables: {
+      body_measurements: {
+        Row: {
+          client_id: string
+          client_updated_at: string | null
+          conditions: string
+          created_at: string
+          deleted_at: string | null
+          id: string
+          measured_on: string
+          measured_time: string | null
+          notes: string
+          position: number
+          readings: NonNullable<Json>
+          unit: string
+          updated_at: string
+          user_id: string
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          client_id: string
+          client_updated_at?: string | null
+          conditions?: string
+          created_at?: string
+          deleted_at?: string | null
+          id?: string
+          measured_on: string
+          measured_time?: string | null
+          notes?: string
+          position?: number
+          readings: NonNullable<Json>
+          unit: string
+          updated_at?: string
+          user_id?: string
+          version?: number
+        }
+        Update: {
+          client_id?: string
+          client_updated_at?: string | null
+          conditions?: string
+          created_at?: string
+          deleted_at?: string | null
+          id?: string
+          measured_on?: string
+          measured_time?: string | null
+          notes?: string
+          position?: number
+          readings?: NonNullable<Json>
+          unit?: string
+          updated_at?: string
+          user_id?: string
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "body_measurements_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      challenge_goals: {
+        Row: {
+          area: string
+          client_id: string
+          client_updated_at: string | null
+          completed_on: string | null
+          created_at: string
+          deleted_at: string | null
+          description: string
+          id: string
+          is_dropped: boolean
+          kind: string
+          measure: string
+          measure_ref: string
+          notes: string
+          original_target: NonNullable<Json>
+          position: number
+          priority: string
+          progress: NonNullable<Json>
+          start_date: string
+          start_is_manual: boolean
+          start_value: number | null
+          target_history: NonNullable<Json>
+          title: string
+          unit: string
+          updated_at: string
+          user_id: string
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          area: string
+          client_id: string
+          client_updated_at?: string | null
+          completed_on?: string | null
+          created_at?: string
+          deleted_at?: string | null
+          description?: string
+          id?: string
+          is_dropped?: boolean
+          kind: string
+          measure: string
+          measure_ref?: string
+          notes?: string
+          original_target: NonNullable<Json>
+          position?: number
+          priority?: string
+          progress?: NonNullable<Json>
+          start_date: string
+          start_is_manual?: boolean
+          start_value?: number | null
+          target_history?: NonNullable<Json>
+          title: string
+          unit?: string
+          updated_at?: string
+          user_id?: string
+          version?: number
+        }
+        Update: {
+          area?: string
+          client_id?: string
+          client_updated_at?: string | null
+          completed_on?: string | null
+          created_at?: string
+          deleted_at?: string | null
+          description?: string
+          id?: string
+          is_dropped?: boolean
+          kind?: string
+          measure?: string
+          measure_ref?: string
+          notes?: string
+          original_target?: NonNullable<Json>
+          position?: number
+          priority?: string
+          progress?: NonNullable<Json>
+          start_date?: string
+          start_is_manual?: boolean
+          start_value?: number | null
+          target_history?: NonNullable<Json>
+          title?: string
+          unit?: string
+          updated_at?: string
+          user_id?: string
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "challenge_goals_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      challenge_reviews: {
+        Row: {
+          answers: NonNullable<Json>
+          challenge_day: number
+          client_id: string
+          client_updated_at: string | null
+          created_at: string
+          deleted_at: string | null
+          id: string
+          kind: string
+          position: number
+          reviewed_at: string | null
+          snapshot: Json | null
+          updated_at: string
+          user_id: string
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          answers?: NonNullable<Json>
+          challenge_day: number
+          client_id: string
+          client_updated_at?: string | null
+          created_at?: string
+          deleted_at?: string | null
+          id?: string
+          kind: string
+          position?: number
+          reviewed_at?: string | null
+          snapshot?: Json | null
+          updated_at?: string
+          user_id?: string
+          version?: number
+        }
+        Update: {
+          answers?: NonNullable<Json>
+          challenge_day?: number
+          client_id?: string
+          client_updated_at?: string | null
+          created_at?: string
+          deleted_at?: string | null
+          id?: string
+          kind?: string
+          position?: number
+          reviewed_at?: string | null
+          snapshot?: Json | null
+          updated_at?: string
+          user_id?: string
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "challenge_reviews_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       daily_habits: {
         Row: {
           category: string
@@ -1331,6 +1550,94 @@ export type Database = {
         }
         Relationships: []
       }
+      progress_photos: {
+        Row: {
+          byte_size: number
+          caption: string
+          client_id: string
+          client_updated_at: string | null
+          content_hash: string
+          created_at: string
+          deleted_at: string | null
+          file_id: string
+          height: number
+          id: string
+          is_uploaded: boolean
+          measurement_id: string | null
+          notes: string
+          position: number
+          taken_on: string
+          updated_at: string
+          user_id: string
+          version: number
+          view: string
+          view_label: string
+          width: number
+        }
+        ComputedFields: never
+        Insert: {
+          byte_size: number
+          caption?: string
+          client_id: string
+          client_updated_at?: string | null
+          content_hash?: string
+          created_at?: string
+          deleted_at?: string | null
+          file_id: string
+          height: number
+          id?: string
+          is_uploaded?: boolean
+          measurement_id?: string | null
+          notes?: string
+          position?: number
+          taken_on: string
+          updated_at?: string
+          user_id?: string
+          version?: number
+          view: string
+          view_label?: string
+          width: number
+        }
+        Update: {
+          byte_size?: number
+          caption?: string
+          client_id?: string
+          client_updated_at?: string | null
+          content_hash?: string
+          created_at?: string
+          deleted_at?: string | null
+          file_id?: string
+          height?: number
+          id?: string
+          is_uploaded?: boolean
+          measurement_id?: string | null
+          notes?: string
+          position?: number
+          taken_on?: string
+          updated_at?: string
+          user_id?: string
+          version?: number
+          view?: string
+          view_label?: string
+          width?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "progress_photos_measurement_fkey"
+            columns: ["measurement_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "body_measurements"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "progress_photos_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       routine_checks: {
         Row: {
           client_id: string
@@ -1809,6 +2116,60 @@ export type Database = {
           },
           {
             foreignKeyName: "weekly_meal_plan_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      weekly_reflections: {
+        Row: {
+          answers: NonNullable<Json>
+          client_id: string
+          client_updated_at: string | null
+          created_at: string
+          deleted_at: string | null
+          id: string
+          position: number
+          ratings: NonNullable<Json>
+          updated_at: string
+          user_id: string
+          version: number
+          week_start: string
+        }
+        ComputedFields: never
+        Insert: {
+          answers?: NonNullable<Json>
+          client_id: string
+          client_updated_at?: string | null
+          created_at?: string
+          deleted_at?: string | null
+          id?: string
+          position?: number
+          ratings?: NonNullable<Json>
+          updated_at?: string
+          user_id?: string
+          version?: number
+          week_start: string
+        }
+        Update: {
+          answers?: NonNullable<Json>
+          client_id?: string
+          client_updated_at?: string | null
+          created_at?: string
+          deleted_at?: string | null
+          id?: string
+          position?: number
+          ratings?: NonNullable<Json>
+          updated_at?: string
+          user_id?: string
+          version?: number
+          week_start?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "weekly_reflections_user_id_fkey"
             columns: ["user_id"]
             isOneToOne: false
             referencedRelation: "profiles"

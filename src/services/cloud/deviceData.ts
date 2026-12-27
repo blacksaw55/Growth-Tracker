@@ -2,6 +2,7 @@
 import {
   dailyLogRepository,
   fitnessRepository,
+  journeyRepository,
   learningRepository,
   nutritionRepository,
   preferencesRepository,
@@ -13,13 +14,14 @@ import type { TrackerData } from './accountSetup'
 /** Everything saved in one storage copy ('' = Preview mode). Missing stores are left out. */
 export async function readDeviceData(namespace: string): Promise<Partial<TrackerData>> {
   return readFromNamespace(namespace, async () => {
-    const [preferences, learning, dailyLog, fitness, nutrition, weight] = await Promise.all([
+    const [preferences, learning, dailyLog, fitness, nutrition, weight, journey] = await Promise.all([
       preferencesRepository.load(),
       learningRepository.load(),
       dailyLogRepository.load(),
       fitnessRepository.load(),
       nutritionRepository.load(),
       weightRepository.load(),
+      journeyRepository.load(),
     ])
     const data: Partial<TrackerData> = {}
     if (preferences) data.preferences = preferences
@@ -28,6 +30,7 @@ export async function readDeviceData(namespace: string): Promise<Partial<Tracker
     if (fitness) data.fitness = fitness
     if (nutrition) data.nutrition = nutrition
     if (weight) data.weight = weight
+    if (journey) data.journey = journey
     return data
   })
 }

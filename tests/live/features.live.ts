@@ -81,6 +81,11 @@ await step('15 grocery', () => s.nutrition.setPurchased('milk', true), () => s.n
 await step('16 weight', () => s.weight.addEntry(DAY, 71.2))
 await step('16 weight: correction', () => s.weight.updateEntry(s.weight.latest!.id, DAY, 71.4, 'corrected'))
 await step('17 settings', () => s.preferences.setGoals({ ...s.preferences.goals, waterTargetMl: 3500 }), () => s.preferences.setProfileName('Live test'))
+// Stage 5.2
+await step('18 personal goal and its progress', () => void assert.ok(s.journey.saveGoal({ area: 'personal', kind: 'increase', measure: 'manual', ref: '', title: 'Read books', description: '', unit: 'books', startValue: 0, startIsManual: true, startDate: DAY, priority: 'high', notes: 'private', target: 5, targetMax: null, deadline: null }).ok), () => void assert.ok(s.journey.logGoalProgress(s.journey.goals[0]!.id, DAY, 2).ok))
+await step('19 body measurement', () => void assert.ok(s.journey.saveMeasurement({ date: DAY, time: '06:30', unit: 'cm', values: { chest: 95.5, waist: 80 }, conditions: 'Morning', notes: '' }).ok))
+await step('20 weekly reflection', () => void assert.ok(s.journey.saveReflection(DAY, { wentWell: 'Kept going' }, { focus: 4 }).ok))
+await step('21 milestone review draft', () => void s.journey.saveReviewDraft('day-1', 'milestone', 1, { notes: 'The start' }))
 const bests = clone(s.fitness.bests)
 const { personalBests } = await import('@/services/fitness')
 h.reset()

@@ -3,6 +3,7 @@
  * They check structure, not business rules (stores validate those on write).
  */
 import type { DailyLog, DailyLogMap } from '@/types/dashboard'
+import type { JourneyState } from '@/types/journey'
 import type {
   ResourceLink,
   TopicGuide,
@@ -520,6 +521,34 @@ function isNutritionStateBase(v: unknown): v is NutritionStateV1 {
     isRecord(v.grocery) &&
     Object.entries(v.grocery).every(([date, week]) => isISODate(date) && isGroceryWeek(week))
   )
+}
+
+// ── Personal transformation (Stage 5.2) ─────────────────────────────────────
+
+const isNumberOrNull = (v: unknown): v is number | null => v === null || isFiniteNumber(v)
+const isDateOrNull = (v: unknown): v is string | null => v === null || isISODate(v)
+const isMapOf = (v: unknown, check: (x: unknown) => boolean): boolean => isRecord(v) && Object.values(v).every(check)
+const isStamped = (v: Record<string, unknown>): boolean => isString(v.id) && isString(v.createdAt) && isString(v.updatedAt)
+const isGoalTarget = (v: unknown): boolean => isRecord(v) && isNumberOrNull(v.target) && isNumberOrNull(v.targetMax) && isDateOrNull(v.deadline)
+
+const isChallengeGoal = (v: unknown): boolean =>
+  isRecord(v) && isStamped(v) && [v.area, v.kind, v.measure, v.ref, v.title, v.description, v.unit, v.priority, v.notes].every(isString) &&
+  isNumberOrNull(v.startValue) && typeof v.startIsManual === 'boolean' && isISODate(v.startDate) && isGoalTarget(v.original) &&
+  isMapOf(v.history, isGoalTarget) && isMapOf(v.progress, isFiniteNumber) && isDateOrNull(v.completedOn) && typeof v.dropped === 'boolean'
+const isReview = (v: unknown): boolean =>
+  isRecord(v) && isStamped(v) && (v.kind === 'milestone' || v.kind === 'final') && isFiniteNumber(v.day) && isMapOf(v.answers, isString) &&
+  (v.reviewedAt === null || isString(v.reviewedAt)) && (v.snapshot === null || (isRecord(v.snapshot) && isMapOf(v.snapshot.metrics, isNumberOrNull) && Array.isArray(v.snapshot.goalsAchieved)))
+const isMeasurement = (v: unknown): boolean =>
+  isRecord(v) && isStamped(v) && isISODate(v.date) && (v.time === null || isString(v.time)) && (v.unit === 'cm' || v.unit === 'in') &&
+  isMapOf(v.values, isFiniteNumber) && isString(v.conditions) && isString(v.notes)
+const isPhoto = (v: unknown): boolean =>
+  isRecord(v) && isStamped(v) && isISODate(v.date) && [v.view, v.label, v.caption, v.notes, v.fileId, v.hash].every(isString) &&
+  (v.measurementId === null || isString(v.measurementId)) && [v.width, v.height, v.bytes].every(isFiniteNumber) && typeof v.uploaded === 'boolean'
+const isReflection = (v: unknown): boolean => isRecord(v) && isStamped(v) && isISODate(v.weekStart) && isMapOf(v.answers, isString) && isMapOf(v.ratings, isFiniteNumber)
+
+export function isJourneyState(v: unknown): v is JourneyState {
+  const list = (x: unknown, check: (y: unknown) => boolean) => Array.isArray(x) && x.every(check)
+  return isRecord(v) && list(v.goals, isChallengeGoal) && list(v.reviews, isReview) && list(v.measurements, isMeasurement) && list(v.photos, isPhoto) && list(v.reflections, isReflection)
 }
 
 // ── Weight ──────────────────────────────────────────────────────────────────

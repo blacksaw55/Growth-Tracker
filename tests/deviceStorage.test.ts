@@ -159,7 +159,15 @@ describe('device storage', () => {
       let fail = true
       db.transaction = ((stores: string[], mode?: IDBTransactionMode) => {
         const tx = original(stores, mode)
-        if (fail && mode === 'readwrite') setTimeout(() => { try { tx.abort() } catch { /* finished */ } }, 0)
+        if (fail && mode === 'readwrite') {
+          // The disk is full at a fixed point: every record is written, the backup isn't, nothing is committed.
+          const open = tx.objectStore.bind(tx)
+          tx.objectStore = ((name: string) => {
+            const store = open(name)
+            if (name === 'backups') store.put = (() => tx.abort()) as never
+            return store
+          }) as never
+        }
         return tx
       }) as never
       await assert.rejects(migrateFromLocalStorage(db, storage))

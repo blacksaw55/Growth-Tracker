@@ -25,7 +25,7 @@ describe('database permissions (no automatic grants, as on new Supabase projects
   })
 
   it('every table has RLS, owner access for signed-in users and nothing for visitors', async () => {
-    assert.equal(tables.length, 32)
+    assert.equal(tables.length, 37)
     for (const name of tables) {
       const { rows } = await t.db.query<Record<string, boolean>>(
         `select c.relrowsecurity as rls,

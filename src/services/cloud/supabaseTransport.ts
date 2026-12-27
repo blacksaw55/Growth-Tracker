@@ -37,7 +37,8 @@ export function createSupabaseTransport(supabase: AppSupabaseClient): SyncTransp
         if (!error) return data as unknown as PullResult
         const unknown = /Unknown sync table: (\w+)/.exec(error.message)?.[1] as SyncTable | undefined
         if (!unknown || !OPTIONAL_TABLES.includes(unknown) || missing.has(unknown)) throw classifyError(error)
-        missing.add(unknown)
+        // Stage 5.2's tables come in one migration: if one is missing, all are.
+        for (const t of unknown === 'goal_versions' ? [unknown] : OPTIONAL_TABLES.filter((t) => t !== 'goal_versions')) missing.add(t)
       }
     },
   }

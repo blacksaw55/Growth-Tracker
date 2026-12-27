@@ -3,6 +3,7 @@ import { collectTrackerData } from '@/services/cloud/exportData'
 import { useAuthStore } from '@/stores/auth'
 import { useDashboardStore } from '@/stores/dashboard'
 import { useFitnessStore } from '@/stores/fitness'
+import { useJourneyStore } from '@/stores/journey'
 import { useLearningStore } from '@/stores/learning'
 import { useNutritionStore } from '@/stores/nutrition'
 import { usePreferencesStore } from '@/stores/preferences'
@@ -23,6 +24,7 @@ export function useDataExport() {
     fitness: useFitnessStore(),
     nutrition: useNutritionStore(),
     weight: useWeightStore(),
+    journey: useJourneyStore(),
   }
   const exporting = ref(false)
   const exportError = ref<string | null>(null)

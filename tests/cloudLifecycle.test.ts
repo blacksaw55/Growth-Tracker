@@ -72,7 +72,7 @@ describe('refresh after refresh on two devices (audit reproduction)', () => {
     await writeIntoAccount(
       pg.transportFor(USER).transport,
       USER,
-      { preferences: createDefaultPreferences(), learning: freshLearning(), 'daily-log': {}, fitness: freshFitness(), nutrition: freshNutrition(), weight: { entries: [] } },
+      { preferences: createDefaultPreferences(), learning: freshLearning(), 'daily-log': {}, fitness: freshFitness(), nutrition: freshNutrition(), weight: { entries: [] }, journey: { goals: [], reviews: [], measurements: [], photos: [], reflections: [] } },
       { includeProfile: true, source: 'defaults' },
     )
   })
@@ -182,7 +182,7 @@ describe('refresh after refresh on two devices (audit reproduction)', () => {
 
   it('export (audit reproduction): includes records synced from the other device, matches the app and the database, for every store', async () => {
     const a = await open('A')
-    const exported = collectTrackerData({ preferences: a.preferences, learning: a.learning, dashboard: a.dashboard, fitness: a.fitness, nutrition: a.nutrition, weight: a.weight })
+    const exported = collectTrackerData({ preferences: a.preferences, learning: a.learning, dashboard: a.dashboard, fitness: a.fitness, nutrition: a.nutrition, weight: a.weight, journey: a.journey })
     // What the app shows.
     assert.deepEqual(exported.weight.entries.map((e) => `${e.date}:${e.weightKg}`).sort(), weights(a))
     assert.equal(exported.preferences.profileName, 'Parakh B')
@@ -201,13 +201,13 @@ describe('refresh after refresh on two devices (audit reproduction)', () => {
   it('export includes a change made a moment ago that isn’t sent yet (offline)', async () => {
     const a = await open('A', { offline: true })
     assert.ok(a.weight.addEntry('2026-12-18', 70.7, 'offline').ok)
-    const exported = collectTrackerData({ preferences: a.preferences, learning: a.learning, dashboard: a.dashboard, fitness: a.fitness, nutrition: a.nutrition, weight: a.weight })
+    const exported = collectTrackerData({ preferences: a.preferences, learning: a.learning, dashboard: a.dashboard, fitness: a.fitness, nutrition: a.nutrition, weight: a.weight, journey: a.journey })
     assert.ok(exported.weight.entries.some((e) => e.date === '2026-12-18' && e.note === 'offline'))
     await open('A')
   })
 
   it('export refuses (instead of being partial) when a store isn’t loaded', () => {
     const fake = { status: 'ready', exportState: () => ({}) as never }
-    assert.throws(() => collectTrackerData({ preferences: fake, learning: { ...fake, status: 'error' }, dashboard: fake, fitness: fake, nutrition: fake, weight: fake } as never), /learning/)
+    assert.throws(() => collectTrackerData({ preferences: fake, learning: { ...fake, status: 'error' }, dashboard: fake, fitness: fake, nutrition: fake, weight: fake, journey: fake } as never), /learning/)
   })
 })
