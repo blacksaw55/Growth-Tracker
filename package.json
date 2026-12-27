@@ -1,7 +1,7 @@
 {
   "name": "my-growth-tracker",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.5.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -28,11 +28,17 @@
     "@vitejs/devtools-vite": "^0.9.2",
     "@vitejs/plugin-vue": "^6.1.1",
     "@vue/tsconfig": "^0.9.1",
+    "fake-indexeddb": "^6.2.9",
     "supabase": "^3.8.0",
     "tailwindcss": "^4.3.5",
     "typescript": "~6.0.3",
     "vite": "^8.4.3",
-    "vue-tsc": "^3.4.1"
+    "vite-plugin-pwa": "^2.0.0",
+    "vue-tsc": "^3.4.1",
+    "workbox-build": "^7.4.1",
+    "workbox-precaching": "^7.4.1",
+    "workbox-routing": "^7.4.1",
+    "workbox-window": "^7.4.1"
   },
   "engines": {
     "node": ">=22.12.0"

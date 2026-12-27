@@ -79,6 +79,12 @@
     color: var(--color-ink);
     transition: border-color 150ms, box-shadow 150ms;
   }
+  /* iPhone zooms into fields smaller than 16px. */
+  @media (pointer: coarse) {
+    .field-input {
+      font-size: 1rem;
+    }
+  }
   .field-input::placeholder {
     color: var(--color-ink-faint);
   }

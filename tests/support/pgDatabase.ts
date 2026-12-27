@@ -72,5 +72,6 @@ export async function createTestDatabase() {
     return { transport, network }
   }
 
-  return { db, as, addUser, transportFor }
+  return {
+    close: () => db.close(), db, as, addUser, transportFor }
 }

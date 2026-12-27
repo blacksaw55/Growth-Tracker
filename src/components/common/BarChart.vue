@@ -17,6 +17,8 @@ const props = withDefaults(
     series: BarSeries[]
     /** Text alternative for the chart (screen readers). */
     summary: string
+    /** Dashed reference line, one value per bar (null = none that day). */
+    target?: { label: string; data: (number | null)[] }
     yMax?: number
     yStep?: number
     yFormat?: (value: number) => string
@@ -25,6 +27,7 @@ const props = withDefaults(
     tooltipFooter?: (index: number) => string[]
   }>(),
   {
+    target: undefined,
     yMax: undefined,
     yStep: undefined,
     yFormat: (value: number) => String(value),
@@ -37,8 +40,15 @@ const props = withDefaults(
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
 let chart: Chart<'bar', Data, string> | null = null
 
+/** The target is a line on the same axis; Chart.js allows mixed types, its 'bar' typing doesn't. */
+function targetLine(): ChartDataset<'bar', Data>[] {
+  if (!props.target) return []
+  const line = { type: 'line', label: props.target.label, data: [...props.target.data], borderColor: chartTheme.tooltipBody, backgroundColor: chartTheme.tooltipBody, borderWidth: 1.5, borderDash: [5, 4], pointRadius: 0, pointHoverRadius: 0, stepped: 'middle', order: -1 }
+  return [line as unknown as ChartDataset<'bar', Data>]
+}
+
 function datasets(): ChartDataset<'bar', Data>[] {
-  return props.series.map((s) => ({
+  const bars: ChartDataset<'bar', Data>[] = props.series.map((s) => ({
     label: s.label,
     data: [...s.data],
     backgroundColor: Array.isArray(s.color) ? [...s.color] : s.color,
@@ -49,6 +59,7 @@ function datasets(): ChartDataset<'bar', Data>[] {
     categoryPercentage: 0.7,
     barPercentage: props.series.length > 1 ? 0.85 : 0.9,
   }))
+  return [...bars, ...targetLine()]
 }
 
 function buildConfig(reduceMotion: boolean): ChartConfiguration<'bar', Data, string> {
@@ -63,7 +74,7 @@ function buildConfig(reduceMotion: boolean): ChartConfiguration<'bar', Data, str
       layout: { padding: { top: 4 } },
       interaction: { mode: 'index', intersect: false },
       scales: {
-        x: { grid: { display: false }, border: { display: false }, ticks: tick },
+        x: { grid: { display: false }, border: { display: false }, ticks: { ...tick, maxRotation: 0, autoSkipPadding: 8 } },
         y: {
           min: 0,
           max: props.yMax,
@@ -84,7 +95,7 @@ function buildConfig(reduceMotion: boolean): ChartConfiguration<'bar', Data, str
           footerColor: chartTheme.tooltipBody,
           padding: 10,
           cornerRadius: 8,
-          displayColors: props.series.length > 1,
+          displayColors: props.series.length > 1 || !!props.target,
           boxPadding: 4,
           titleFont: { family: chartTheme.fontFamily, weight: 600 },
           bodyFont: { family: chartTheme.fontFamily },
@@ -114,7 +125,7 @@ onMounted(async () => {
 })
 
 watch(
-  () => [props.labels, props.series, props.yMax] as const,
+  () => [props.labels, props.series, props.yMax, props.target] as const,
   () => {
     if (!chart) return
     chart.data.labels = [...props.labels]

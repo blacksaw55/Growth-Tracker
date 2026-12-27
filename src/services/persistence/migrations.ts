@@ -6,9 +6,9 @@
  */
 import type { LearningState } from '@/types/learning'
 import type { NutritionState } from '@/types/nutrition'
-import type { Preferences, PreferencesV2, PreferencesV3 } from '@/types/preferences'
+import type { Preferences, PreferencesV2, PreferencesV3, PreferencesV4 } from '@/types/preferences'
 import { DEFAULT_TIME_ZONE } from '@/utils/date'
-import { isLearningStateV1, isLearningStateV2, isNutritionStateV1, isPreferencesV1, isPreferencesV2, isPreferencesV3 } from './validators'
+import { isLearningStateV1, isLearningStateV2, isNutritionStateV1, isPreferencesV1, isPreferencesV2, isPreferencesV3, isPreferencesV4 } from './validators'
 
 /** Defaults for the settings added in Stage 2.1. */
 export const PREFERENCE_DEFAULTS_V2 = {
@@ -55,12 +55,20 @@ function v2ToV3(data: PreferencesV2): PreferencesV3 {
 }
 
 /** v3 → v4 (Stage 3.1): adds the daily water target. */
-const v3ToV4 = (data: PreferencesV3): Preferences => ({ ...data, ...PREFERENCE_DEFAULTS_V4 })
+const v3ToV4 = (data: PreferencesV3): PreferencesV4 => ({ ...data, ...PREFERENCE_DEFAULTS_V4 })
+
+/**
+ * v4 → v5 (Stage 5): goal history starts empty. When the current goals were
+ * set isn't known, so nothing is claimed about earlier days; the store
+ * records today's goals once it has loaded.
+ */
+const v4ToV5 = (data: PreferencesV4): Preferences => ({ ...data, goalHistory: {} })
 
 export function migratePreferences(data: unknown, fromVersion: number): Preferences | null {
-  if (fromVersion === 1 && isPreferencesV1(data)) return v3ToV4(v2ToV3({ ...data, ...PREFERENCE_DEFAULTS_V2 }))
-  if (fromVersion === 2 && isPreferencesV2(data)) return v3ToV4(v2ToV3(data))
-  if (fromVersion === 3 && isPreferencesV3(data)) return v3ToV4(data)
+  if (fromVersion === 1 && isPreferencesV1(data)) return v4ToV5(v3ToV4(v2ToV3({ ...data, ...PREFERENCE_DEFAULTS_V2 })))
+  if (fromVersion === 2 && isPreferencesV2(data)) return v4ToV5(v3ToV4(v2ToV3(data)))
+  if (fromVersion === 3 && isPreferencesV3(data)) return v4ToV5(v3ToV4(data))
+  if (fromVersion === 4 && isPreferencesV4(data)) return v4ToV5(data)
   return null
 }
 

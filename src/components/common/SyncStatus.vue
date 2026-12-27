@@ -17,7 +17,7 @@ const view = computed(() => {
     case 'pending':
       return { label: `Pending changes${pendingChanges.value ? ` (${pendingChanges.value})` : ''}`, dot: 'bg-warning', tone: 'text-ink-muted' }
     case 'offline':
-      return { label: 'Offline — saved on this device', dot: 'bg-warning', tone: 'text-warning' }
+      return { label: `Offline — saved on this device${pendingChanges.value ? ` (${pendingChanges.value} to send)` : ''}`, dot: 'bg-warning', tone: 'text-warning' }
     case 'error':
       return { label: 'Sync failed', dot: 'bg-red-400', tone: 'text-red-300' }
     default:

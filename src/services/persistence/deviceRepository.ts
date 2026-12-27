@@ -1,8 +1,9 @@
 import { createId } from '@/utils/id'
+import { deviceStorage, KEY_PREFIX } from './deviceStorage'
 import type { Repository, StoredEntry } from './repository'
 import { isRecord } from './validators'
 
-export const KEY_PREFIX = 'my-growth-tracker:'
+export { KEY_PREFIX }
 
 /**
  * Which copy of the data the repositories use. '' = Preview mode (the keys
@@ -45,7 +46,7 @@ interface Envelope {
 const revisionOf = (envelope: Record<string, unknown>): string | null =>
   typeof envelope.rev === 'string' ? envelope.rev : typeof envelope.savedAt === 'string' ? `saved:${envelope.savedAt}` : null
 
-export interface LocalStorageRepositoryOptions<T> {
+export interface DeviceRepositoryOptions<T> {
   /** Storage key without the app prefix, e.g. `learning`. */
   key: string
   /** Bump when the stored shape changes incompatibly. */
@@ -59,33 +60,28 @@ export interface LocalStorageRepositoryOptions<T> {
   migrate?: (data: unknown, fromVersion: number) => unknown
 }
 
-function storage(): Storage {
-  if (typeof window === 'undefined' || !window.localStorage) {
-    throw new Error('Local storage is not available in this browser.')
-  }
-  return window.localStorage
-}
-
 /**
- * Versioned, validated JSON storage in `localStorage`.
+ * Versioned, validated JSON storage on this device (IndexedDB; see
+ * `deviceStorage.ts`).
  *
  * - Data is wrapped in `{ version, savedAt, data }`.
  * - Corrupt or unrecognised data is **backed up** under `<key>:backup:<timestamp>`
  *   before `load()` returns `null`, so a bad read never silently destroys data.
- * - `save()` runs synchronously inside the promise executor, so it can be
- *   flushed safely from a `pagehide` handler.
+ * - `save()` hands the data to the storage synchronously, so it can be flushed
+ *   safely from a `pagehide` handler, and resolves once it is durable.
  */
-export function createLocalStorageRepository<T>(options: LocalStorageRepositoryOptions<T>): Repository<T> {
+export function createDeviceRepository<T>(options: DeviceRepositoryOptions<T>): Repository<T> {
   const storageKey = (): string => `${KEY_PREFIX}${namespace}${options.key}`
 
   /** Keeps only the 3 newest backups of this key so upgrades never fill the quota. */
   function pruneBackups(): void {
     try {
       const prefix = `${storageKey()}:backup:`
-      const keys = Object.keys(storage())
+      const keys = deviceStorage()
+        .keys()
         .filter((k) => k.startsWith(prefix))
         .sort((a, b) => Number(b.slice(prefix.length)) - Number(a.slice(prefix.length)))
-      for (const key of keys.slice(3)) storage().removeItem(key)
+      for (const key of keys.slice(3)) deviceStorage().removeItem(key)
     } catch {
       // best effort
     }
@@ -94,7 +90,7 @@ export function createLocalStorageRepository<T>(options: LocalStorageRepositoryO
   function backup(raw: string, reason: string): void {
     console.warn(`[storage] ${storageKey()}: ${reason}. A backup copy was kept.`)
     try {
-      storage().setItem(`${storageKey()}:backup:${Date.now()}`, raw)
+      deviceStorage().setItem(`${storageKey()}:backup:${Date.now()}`, raw)
     } catch {
       // Backup is best effort (e.g. quota exceeded).
     }
@@ -102,7 +98,7 @@ export function createLocalStorageRepository<T>(options: LocalStorageRepositoryO
   }
 
   async function loadEntry(): Promise<StoredEntry<T> | null> {
-    const raw = storage().getItem(storageKey())
+    const raw = deviceStorage().getItem(storageKey())
     if (raw === null) return null
 
     let parsed: unknown
@@ -145,7 +141,7 @@ export function createLocalStorageRepository<T>(options: LocalStorageRepositoryO
     loadEntry,
 
     revision() {
-      const raw = storage().getItem(storageKey())
+      const raw = deviceStorage().getItem(storageKey())
       if (raw === null) return null
       try {
         const parsed: unknown = JSON.parse(raw)
@@ -160,8 +156,9 @@ export function createLocalStorageRepository<T>(options: LocalStorageRepositoryO
         try {
           const rev = createId('rev')
           const envelope: Envelope = { version: options.version, savedAt: new Date().toISOString(), rev, parent, data: value }
-          storage().setItem(storageKey(), JSON.stringify(envelope))
-          resolve(rev)
+          deviceStorage()
+            .write(storageKey(), JSON.stringify(envelope))
+            .then(() => resolve(rev), reject)
         } catch (error) {
           reject(error instanceof Error ? error : new Error(String(error)))
         }
@@ -169,17 +166,13 @@ export function createLocalStorageRepository<T>(options: LocalStorageRepositoryO
     },
 
     async clear() {
-      storage().removeItem(storageKey())
+      deviceStorage().removeItem(storageKey())
     },
 
     subscribe(listener) {
-      if (typeof window === 'undefined') return () => {}
-      // `storage` events fire only in *other* tabs of the same origin.
-      const onStorage = (event: StorageEvent) => {
-        if (event.key === storageKey() && event.newValue !== null) listener()
-      }
-      window.addEventListener('storage', onStorage)
-      return () => window.removeEventListener('storage', onStorage)
+      return deviceStorage().subscribe((key) => {
+        if (key === storageKey()) listener()
+      })
     },
   }
 }

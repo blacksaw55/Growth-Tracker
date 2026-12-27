@@ -19,7 +19,7 @@ import type { NutritionState } from '@/types/nutrition'
 import type { Preferences } from '@/types/preferences'
 import type { WeightState } from '@/types/weight'
 import { MAPPERS, type StoreKey } from './mappers'
-import { mapperContext, recordKey, sameRow, sameValue, type CloudRecord, type Row, type ServerRow, type SyncTable } from './rows'
+import { mapperContext, OPTIONAL_TABLES, recordKey, sameRow, sameValue, type CloudRecord, type Row, type ServerRow, type SyncTable } from './rows'
 import { classifyError, type SyncChange, type SyncTransport } from './transport'
 import { recordId } from './uuid'
 
@@ -134,7 +134,8 @@ export async function writeIntoAccount(
 ): Promise<ImportResult> {
   const ctx = mapperContext(userId)
   options.onProgress?.({ step: 'reading', written: 0, total: 0 })
-  const server = await readAll(transport)
+  const offered = new Set<string>()
+  const server = await readAll(transport, offered)
   const accountSource = (server.get(recordKey('profiles', 'me'))?.data_source as string | null) ?? null
 
   const records: CloudRecord[] = JSON.parse(
@@ -165,6 +166,10 @@ export async function writeIntoAccount(
 
   for (const record of records) {
     const existing = server.get(recordKey(record.table, record.clientId))
+    // The account keeps its own settings, so it keeps its own goal history too.
+    if (record.table === 'goal_versions' && !options.includeProfile) continue
+    // Not on this server yet: the sync engine sends these rows once it is.
+    if (OPTIONAL_TABLES.includes(record.table) && !offered.has(record.table)) continue
     if (record.table === 'profiles') {
       if (options.includeProfile) changes.push({ table: 'profiles', id: userId, base_version: existing ? Number(existing.version) : null, row: record.row })
       continue
@@ -344,10 +349,12 @@ function describeRecord(record: CloudRecord): string {
   return `${record.table.replace(/_/g, ' ')} “${String(label)}”`
 }
 
-async function readAll(transport: SyncTransport): Promise<Map<string, ServerRow>> {
+/** `offered` collects the tables this server has. */
+async function readAll(transport: SyncTransport, offered?: Set<string>): Promise<Map<string, ServerRow>> {
   const result = await transport.pull(null, [...new Set(STORE_KEYS.flatMap((k) => MAPPERS[k].tables))] as SyncTable[])
   const map = new Map<string, ServerRow>()
   for (const [table, rows] of Object.entries(result.tables) as [SyncTable, ServerRow[]][]) {
+    offered?.add(table)
     for (const row of rows ?? []) map.set(recordKey(table, table === 'profiles' ? 'me' : String(row.client_id)), row)
   }
   return map

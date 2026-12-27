@@ -93,8 +93,8 @@ export interface PlanOutlook {
   overflowMinutes: number
 }
 
-/** Days of plan history (pinned plans, skipped days) that are kept. */
-const PLAN_HISTORY_DAYS = 60
+/** Days of plan history (pinned plans, skipped days) that are kept: longer than any challenge, so Progress can compare all of it. */
+const PLAN_HISTORY_DAYS = 400
 
 const idleTimer = (): StudyTimerState => ({
   status: 'idle',
@@ -461,6 +461,18 @@ export const useLearningStore = defineStore('learning', () => {
     for (const day of planDays.value) map.set(day.date, day.plannedMinutes)
     return map
   })
+
+  /**
+   * Study planned for a past day or today: the plan pinned that day, or the
+   * study schedule it had if the app wasn't opened. Skipped days have none.
+   */
+  function plannedMinutesOn(date: string): number {
+    if (skippedDates.value.has(date)) return 0
+    const pinned = state.value.dailyPlans[date]
+    if (pinned) return pinned.reduce((sum, i) => sum + i.minutes, 0)
+    const weekday = parseISODate(date).getDay()
+    return scheduleOn(date).filter((s) => s.weekday === weekday).reduce((sum, s) => sum + slotMinutes(s), 0)
+  }
 
   // ── Schedule & time ────────────────────────────────────────────────────
   const schedule = computed(() =>
@@ -853,6 +865,8 @@ export const useLearningStore = defineStore('learning', () => {
     topicStatus,
     topicProgress,
     sessionsForTopic,
+    sessions: computed(() => state.value.sessions),
+    plannedMinutesOn,
     plannedMinutesForWeek,
     filterTopics,
     // plan

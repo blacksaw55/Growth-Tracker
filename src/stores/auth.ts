@@ -1,10 +1,11 @@
 import type { AuthError, Session, User } from '@supabase/supabase-js'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
-import type { DataSummary } from '@/services/cloud/accountSetup'
+import type { DataSummary, SetupDecision } from '@/services/cloud/accountSetup'
 import { cloudConfig } from '@/services/cloud/config'
 import { getSupabase, type AppSupabaseClient } from '@/services/cloud/supabase'
-import { accountNamespace, KEY_PREFIX, setStorageNamespace } from '@/services/persistence'
+import { AUTH_STORAGE_KEY, rememberReady, savedUser, wasReadyHere, within } from '@/services/cloud/offlineAccount'
+import { accountNamespace, deviceStorage, KEY_PREFIX, openDeviceStorage, setStorageNamespace } from '@/services/persistence'
 import type { ActionResult } from '@/types/common'
 import { useSyncStore } from './sync'
 
@@ -17,6 +18,9 @@ export const deviceDecisionKey = (userId: string) => `${KEY_PREFIX}device-decisi
 
 export const PASSWORD_MIN = 8
 
+/** How long start-up waits for the server when this account already has a copy on this device. */
+const KNOWN_ACCOUNT_WAIT_MS = 3500
+
 /** Plain-language messages for Supabase Auth errors. */
 export function friendlyAuthError(error: AuthError | Error | { message?: string } | null | undefined): string {
   const message = (error?.message ?? '').toLowerCase()
@@ -28,7 +32,8 @@ export function friendlyAuthError(error: AuthError | Error | { message?: string 
   if (message.includes('rate limit') || message.includes('too many') || message.includes('security purposes')) return 'Too many attempts. Wait a minute and try again.'
   if (message.includes('expired') || message.includes('invalid') && message.includes('link')) return 'This link has expired or was already used. Request a new one.'
   if (message.includes('same as the old') || message.includes('should be different')) return 'Choose a password you haven’t used for this account.'
-  if (message.includes('failed to fetch') || message.includes('network')) return 'Can’t reach the server. Check your connection and try again.'
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'You’re offline. Connect to the internet for this step — your tracker itself keeps working offline.'
+  if (message.includes('fetch') || message.includes('network') || message.includes('load failed')) return 'Can’t reach the server. Check your connection and try again.'
   if (message.includes('provider is not enabled') || message.includes('unsupported provider')) return 'Google sign-in isn’t enabled for this project yet (see README › Google sign-in).'
   return error?.message ?? 'Something went wrong. Please try again.'
 }
@@ -55,6 +60,10 @@ export const useAuthStore = defineStore('auth', () => {
   const notice = ref<string | null>(null)
   /** The account's state couldn't be confirmed (offline, expired session, server error): nothing loads or writes. */
   const setupError = ref<null | { reason: 'offline' | 'auth' | 'error'; message: string }>(null)
+  /** Saved data on this device couldn't be opened or moved: the recovery screen is shown and nothing loads. */
+  const storageError = ref<string | null>(null)
+  /** Working from this device's copy: the server hasn't confirmed the session since this page opened. */
+  const unverified = ref(false)
   let client: AppSupabaseClient | null = null
   let readyPromise: Promise<void> | null = null
 
@@ -86,17 +95,33 @@ export const useAuthStore = defineStore('auth', () => {
    */
   function init(): Promise<void> {
     readyPromise ??= (async () => {
+      try {
+        // Before anything is read: open this device's storage (and move older data into it once).
+        await openDeviceStorage()
+      } catch (error) {
+        storageError.value = error instanceof Error ? error.message : String(error)
+        // Stays "not ready": no page, no store and no sync may start without the data.
+        return new Promise<void>(() => undefined)
+      }
       takeNotice()
       if (!configured) {
         ready.value = true
         return
       }
+      const saved = savedUser()
       try {
         client = await getSupabase()
-        const { data, error } = await client.auth.getSession()
-        if (error) notice.value = friendlyAuthError(error)
-        session.value = data.session
-        user.value = data.session?.user ?? null
+        const restoring = client.auth.getSession()
+        restoring.catch(() => undefined)
+        // An expired session can't be refreshed offline (supabase-js would keep trying for ~30 s).
+        const offlineNow = typeof navigator !== 'undefined' && navigator.onLine === false
+        const restored = saved ? await within(restoring, offlineNow && saved.expired ? 0 : KNOWN_ACCOUNT_WAIT_MS, null) : await restoring
+        session.value = restored?.data.session ?? null
+        // Still saved, just not refreshed: the same account, from this device's copy only.
+        const localUser = session.value ? null : (savedUser()?.user ?? null)
+        if (restored?.error && !localUser) notice.value = friendlyAuthError(restored.error)
+        user.value = session.value?.user ?? localUser
+        unverified.value = localUser !== null
         const bootUserId = user.value?.id ?? null
 
         client.auth.onAuthStateChange((event, next) => {
@@ -104,6 +129,13 @@ export const useAuthStore = defineStore('auth', () => {
           if (event === 'PASSWORD_RECOVERY') recovery.value = true
           const nextId = next?.user?.id ?? null
           if (event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') user.value = next?.user ?? user.value
+          if (unverified.value && nextId && nextId === bootUserId) {
+            // The connection is back and the server confirmed the same account: catch up.
+            unverified.value = false
+            setTimeout(() => void useSyncStore().syncNow(), 0)
+          }
+          // No session yet, but it is still saved (offline start): nobody signed out.
+          if (!nextId && bootUserId && event !== 'SIGNED_OUT') return
           // Signed in, out, or as someone else: restart in the right storage.
           if (nextId !== bootUserId && event !== 'INITIAL_SESSION') {
             if (event === 'SIGNED_OUT' && bootUserId) reloadAs('You were signed out. Your changes on this device are kept and sync when you sign in again.', '/auth/login')
@@ -119,6 +151,12 @@ export const useAuthStore = defineStore('auth', () => {
           await checkSetup()
         }
       } catch (error) {
+        // Someone is signed in here: never fall back to Preview data.
+        if (saved && mode.value !== 'account') {
+          user.value = saved.user
+          mode.value = 'account'
+          setStorageNamespace(accountNamespace(saved.user.id))
+        }
         notice.value = friendlyAuthError(error as Error)
         // Signed in but the account couldn't be checked: stay locked (no loading, no writing).
         if (mode.value === 'account') setupError.value = { reason: 'error', message: friendlyAuthError(error as Error) }
@@ -142,8 +180,24 @@ export const useAuthStore = defineStore('auth', () => {
     } catch {
       decided = false
     }
-    const previewDataOnDevice = Object.keys(localStorage).some((k) => /^my-growth-tracker:(preferences|learning|fitness|nutrition|weight|daily-log)$/.test(k))
-    const decision = await decideSetup(createSupabaseTransport(client), { previewDataOnDevice, decided })
+    const previewDataOnDevice = deviceStorage().keys().some((k) => /^my-growth-tracker:(preferences|learning|fitness|nutrition|weight|daily-log)$/.test(k))
+    const uid = user.value.id
+    const known = wasReadyHere(uid)
+    const checking = decideSetup(createSupabaseTransport(client), { previewDataOnDevice, decided })
+    const decision: SetupDecision = known
+      ? await within(checking, KNOWN_ACCOUNT_WAIT_MS, { kind: 'unknown', reason: 'offline', message: '' } as const)
+      : await checking
+    if (decision.kind === 'ready') rememberReady(uid)
+    if (known && decision.kind === 'unknown') {
+      // Set up on this device before, but the server can't confirm right now
+      // (offline, slow or an expired session): open this account's local copy.
+      // Changes wait here until the server accepts this account again.
+      if (decision.reason !== 'error') unverified.value = true
+      needsSetup.value = null
+      setupError.value = null
+      sync.setupPending = false
+      return
+    }
     needsSetup.value = decision.kind === 'needs-setup' ? { initialized: decision.initialized, source: decision.source, hasRows: decision.hasRows, cloud: decision.cloud } : null
     setupError.value = decision.kind === 'unknown' ? { reason: decision.reason, message: decision.message } : null
     sync.setupPending = decision.kind !== 'ready'
@@ -241,7 +295,9 @@ export const useAuthStore = defineStore('auth', () => {
       // Pending changes stay on this device for this account and sync at the next sign-in.
     }
     await sync.deactivate()
-    if (client) await client.auth.signOut({ scope: 'local' })
+    if (client) await within(client.auth.signOut({ scope: 'local' }).catch(() => null), 4000, null)
+    // Signing out must work offline too: no session may stay on this device.
+    localStorage.removeItem(AUTH_STORAGE_KEY)
     reloadAs(null, '/')
   }
 
@@ -256,6 +312,8 @@ export const useAuthStore = defineStore('auth', () => {
     recovery,
     needsSetup,
     setupError,
+    storageError,
+    unverified,
     notice,
     init,
     whenReady: () => init(),

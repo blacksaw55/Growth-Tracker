@@ -28,7 +28,7 @@
  *   • Different rows (e.g. two water entries) never conflict.
  * Out-of-order or stale responses are ignored by version.
  */
-import { recordKey, sameRow, sameValue, type CloudRecord, type MapperContext, type Row, type RowsByTable, type ServerRow, type StoreMapper, type SyncTable } from './rows'
+import { OPTIONAL_TABLES, recordKey, sameRow, sameValue, type CloudRecord, type MapperContext, type Row, type RowsByTable, type ServerRow, type StoreMapper, type SyncTable } from './rows'
 import { recordId } from './uuid'
 import { classifyError, SyncError, type SyncChange, type SyncTransport } from './transport'
 
@@ -49,8 +49,9 @@ export interface PendingEntry {
 }
 
 export interface CloudCache {
-  load(): { cursor: string | null; rows: ServerRow[] } | null
-  save(value: { cursor: string | null; rows: ServerRow[] }): void
+  /** `tables`: what the server offered at the last pull (missing in caches from before Stage 5). */
+  load(): { cursor: string | null; rows: ServerRow[]; tables?: SyncTable[] } | null
+  save(value: { cursor: string | null; rows: ServerRow[]; tables?: SyncTable[] }): void
   /** `null` = no queue saved yet (e.g. data from Stage 4.0). */
   loadPending(): PendingEntry[] | null
   savePending(entries: PendingEntry[]): void
@@ -81,6 +82,8 @@ const PULL_OVERLAP_MS = 2 * 60 * 1000
 const MAX_BATCH = 500
 const MAX_CONFLICT_ROUNDS = 5
 const RETRY_DELAYS_MS = [2000, 5000, 15000, 30000, 60000]
+/** With a copy on this device, start-up waits at most this long for the server; syncing continues in the background. */
+const START_WAIT_MS = 3000
 
 const isDead = (row: Row | undefined | null): boolean => !row || (row.deleted_at !== null && row.deleted_at !== undefined)
 
@@ -93,6 +96,8 @@ export function createCloudSync<S>(options: CloudSyncOptions<S>) {
   const now = options.now ?? (() => new Date())
   const base = new Map<string, { table: SyncTable; row: ServerRow }>()
   let cursor: string | null = null
+  /** Tables the server has. An optional one it doesn't know yet is kept here and sent once it exists. */
+  let serverTables = new Set<SyncTable>(mapper.tables)
   let chain: Promise<unknown> = Promise.resolve()
   let pushTimer: ReturnType<typeof setTimeout> | null = null
   let retryTimer: ReturnType<typeof setTimeout> | null = null
@@ -135,7 +140,7 @@ export function createCloudSync<S>(options: CloudSyncOptions<S>) {
   /** `recordQueue` false while the store still holds defaults (first load), so they're never queued as changes. */
   function persistBase(recordQueue = true): void {
     try {
-      cache.save({ cursor, rows: [...base.values()].map(({ table, row }) => ({ ...row, __table: table }) as ServerRow) })
+      cache.save({ cursor, rows: [...base.values()].map(({ table, row }) => ({ ...row, __table: table }) as ServerRow), tables: [...serverTables] })
     } catch {
       // Storage full: the cache is only an optimisation; the next start does a full pull.
     }
@@ -197,6 +202,9 @@ export function createCloudSync<S>(options: CloudSyncOptions<S>) {
     const cached = cache.load()
     if (!cached) return false
     cursor = cached.cursor
+    serverTables = new Set(cached.tables ?? mapper.tables.filter((t) => !OPTIONAL_TABLES.includes(t)))
+    // The cursor is the server's time at the last successful pull.
+    report({ lastSyncedAt: cursor })
     for (const row of cached.rows) {
       const table = (row as Row).__table as SyncTable
       const { __table: _t, ...clean } = row as Row
@@ -215,6 +223,7 @@ export function createCloudSync<S>(options: CloudSyncOptions<S>) {
     const local = localRecords()
     const out: SyncChange[] = []
     for (const [key, record] of local) {
+      if (!serverTables.has(record.table)) continue
       const known = base.get(key)?.row
       if (known && !isDead(known) && sameRow(record.row, known)) continue
       out.push({ table: record.table, id: recordId(ctx.userId, record.table, record.clientId), base_version: known ? Number(known.version) : null, row: record.row })
@@ -231,7 +240,7 @@ export function createCloudSync<S>(options: CloudSyncOptions<S>) {
    * `local` = this device's row (undefined = absent here), `remote` = the
    * server's row now. Returns the row this device should hold (undefined = absent).
    */
-  function mergeOne(previous: Row | undefined, local: Row | undefined, remote: Row | undefined): Row | undefined {
+  function mergeOne(table: SyncTable, previous: Row | undefined, local: Row | undefined, remote: Row | undefined): Row | undefined {
     const remoteDead = isDead(remote)
     if (!local) {
       if (isDead(previous)) return remoteDead ? undefined : remote
@@ -239,6 +248,8 @@ export function createCloudSync<S>(options: CloudSyncOptions<S>) {
       // Deleted here, edited elsewhere: the edit wins.
       return Number(remote?.version) !== Number(previous?.version) ? remote : undefined
     }
+    // Both devices created it; this one only by default: the other's row stands.
+    if (isDead(previous) && !remoteDead && mapper.isAutomatic?.(table, local)) return remote
     const unchangedHere = !isDead(previous) && sameRow(local, previous as Row)
     if (unchangedHere) return remoteDead ? undefined : remote
     // Changed here: an edit beats a deletion elsewhere.
@@ -272,7 +283,7 @@ export function createCloudSync<S>(options: CloudSyncOptions<S>) {
       if (row && previous && Number(row.version) < Number(previous.version)) continue
       if (row && previous && Number(row.version) === Number(previous.version) && sameValue(row.deleted_at ?? null, previous.deleted_at ?? null)) continue
       const before = working.get(key)?.row
-      const next = mergeOne(previous, before, row ?? undefined)
+      const next = mergeOne(table, previous, before, row ?? undefined)
       setBase(table, row, key)
       if (next === undefined) {
         if (before !== undefined) {
@@ -292,7 +303,11 @@ export function createCloudSync<S>(options: CloudSyncOptions<S>) {
   /** `replace`: take the server's rows as they are (first load on this device), no merging. */
   async function pullNow(full = false, replace = false): Promise<void> {
     const since = full || !cursor ? null : new Date(Date.parse(cursor) - PULL_OVERLAP_MS).toISOString()
-    const result = await transport.pull(since, mapper.tables)
+    let result = await transport.pull(since, mapper.tables)
+    const offered = new Set(mapper.tables.filter((t) => t in result.tables))
+    // A table that is new on the server: rows older than the cursor were never read.
+    if (since && [...offered].some((t) => !serverTables.has(t))) result = await transport.pull(null, mapper.tables)
+    serverTables = offered
     const rows: { table: SyncTable; row: ServerRow; key: string }[] = []
     for (const table of mapper.tables) {
       for (const row of result.tables[table] ?? []) rows.push({ table, row, key: recordKey(table, clientIdOf(table, row)) })
@@ -460,18 +475,18 @@ export function createCloudSync<S>(options: CloudSyncOptions<S>) {
      * server can't be reached, this throws instead of showing empty defaults.
      */
     start(hasLocalCopy: boolean): Promise<void> {
-      return serial(async () => {
+      let usable: () => void = () => undefined
+      const localReady = new Promise<void>((resolve) => (usable = resolve))
+      const connected = serial(async () => {
         const cached = loadBase()
         report({ status: 'syncing' })
-        if (!hasLocalCopy) {
+        if (!hasLocalCopy && !cached) {
           try {
-            await pullNow(!cached, true)
+            await pullNow(true, true)
           } catch (error) {
             const e = classifyError(error)
-            if (!cached) {
-              report({ status: e.kind === 'offline' ? 'offline' : 'error', error: e.message })
-              throw e
-            }
+            report({ status: e.kind === 'offline' ? 'offline' : 'error', error: e.message })
+            throw e
           }
           // This device holds exactly what the server has (nothing is pending).
           options.applyState(decodeRows(base.values()))
@@ -481,7 +496,9 @@ export function createCloudSync<S>(options: CloudSyncOptions<S>) {
         }
         if (cached) {
           // Confirmed rows + this device's own unconfirmed changes (never the stale local copy).
-          options.applyState(rebuildFromCache(cache.loadPending()))
+          options.applyState(rebuildFromCache(cache.loadPending() ?? (hasLocalCopy ? null : [])))
+          const timer = setTimeout(usable, START_WAIT_MS)
+          ;(timer as unknown as { unref?: () => void }).unref?.()
         }
         try {
           await pullNow(!cached)
@@ -491,6 +508,8 @@ export function createCloudSync<S>(options: CloudSyncOptions<S>) {
           fail(error)
         }
       })
+      connected.catch(() => undefined)
+      return Promise.race([connected, localReady])
     },
     /** Saves the pending queue now (page hide / before export). */
     savePendingNow: () => {

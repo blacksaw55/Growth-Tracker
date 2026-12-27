@@ -1,3 +1,4 @@
+import { StorageConflictError } from './deviceStorage'
 import type { Repository, StoredEntry } from './repository'
 
 export interface Autosave {
@@ -102,10 +103,18 @@ export function createSyncedAutosave<T>(options: SyncedAutosaveOptions<T>): Auto
 
   async function save(): Promise<void> {
     await reconcile()
-    const value = snapshot()
-    const json = JSON.stringify(value)
+    // A plain copy: the state may change again while the save is being committed.
+    const json = JSON.stringify(snapshot())
     if (!mustWrite && json === baseJson) return // storage already holds exactly this
-    const revision = await repository.save(value, baseRevision)
+    let revision: string
+    try {
+      revision = await repository.save(JSON.parse(json) as T, baseRevision)
+    } catch (error) {
+      if (!(error instanceof StorageConflictError)) throw error
+      // Another tab saved in between; nothing was overwritten. Merge its save and write again.
+      mustWrite = true
+      return save()
+    }
     baseRevision = revision
     baseJson = json
     mustWrite = false
@@ -124,7 +133,7 @@ export function createSyncedAutosave<T>(options: SyncedAutosaveOptions<T>): Auto
     if (timer === undefined) return
     clearTimeout(timer)
     timer = undefined
-    // localStorage work resolves in microtasks, so this finishes before the page unloads.
+    // This reaches the storage's memory and closing-page journal in microtasks, before the page unloads.
     serialized(save)
   }
 

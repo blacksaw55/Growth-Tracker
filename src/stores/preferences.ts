@@ -12,6 +12,7 @@ import {
   PREFERENCE_DEFAULTS_V4,
   preferencesRepository,
 } from '@/services/persistence'
+import { currentGoals, goalsOn, recordGoals } from '@/services/goals'
 import type { ActionResult, LoadStatus } from '@/types/common'
 import type { Challenge, ChallengePhase, UserProfile } from '@/types/dashboard'
 import type { ChallengeSettings, GoalSettings, Preferences } from '@/types/preferences'
@@ -50,6 +51,7 @@ export function createDefaultPreferences(): Preferences {
     ...PREFERENCE_DEFAULTS_V3,
     ...PREFERENCE_DEFAULTS_V4,
     excludedFoodIds: [],
+    goalHistory: {},
   }
 }
 
@@ -107,6 +109,13 @@ export const usePreferencesStore = defineStore('preferences', () => {
     // Write once after loading so upgraded (migrated) data and today's pinned plan are saved right away.
     if (status.value === 'ready') autosave.schedule()
     watch(() => preferences.value.timeZone, (zone) => (timeZone.value = zone), { immediate: true })
+    // Every change of goals (here, in another tab or on another device) is dated, so past days keep the goals they had.
+    if (status.value === 'ready') {
+      watch(() => JSON.stringify(currentGoals(preferences.value)), () => {
+        const next = recordGoals(preferences.value.goalHistory, currentGoals(preferences.value), todayISO.value)
+        if (next !== preferences.value.goalHistory) preferences.value.goalHistory = next
+      }, { immediate: true })
+    }
     if (isFirstRun) {
       // Pin the challenge start date immediately.
       autosave.schedule()
@@ -244,6 +253,10 @@ export const usePreferencesStore = defineStore('preferences', () => {
     weeklyGoalMinutes: computed(() => preferences.value.weeklyGoalMinutes),
     weeklyTopicGoal: computed(() => preferences.value.weeklyTopicGoal),
     goals,
+    /** The goals that applied on a date (`known: false` before goals were recorded). */
+    goalsOn: (date: string) => goalsOn(preferences.value.goalHistory, date, currentGoals(preferences.value)),
+    /** Dates from which each recorded set of goals applied. */
+    goalChangeDates: computed(() => Object.keys(preferences.value.goalHistory).sort()),
     setGoals,
     setProfileName,
     nutritionGoal: computed(() => ({

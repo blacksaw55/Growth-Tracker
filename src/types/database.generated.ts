@@ -364,6 +364,78 @@ export type Database = {
           },
         ]
       }
+      goal_versions: {
+        Row: {
+          calorie_target: number | null
+          challenge_length_days: number
+          challenge_start_date: string
+          client_id: string
+          created_at: string
+          deleted_at: string | null
+          effective_from: string
+          id: string
+          position: number
+          protein_target_g: number
+          start_weight_kg: number
+          target_weight_kg: number
+          updated_at: string
+          user_id: string
+          version: number
+          water_target_ml: number
+          weekly_goal_minutes: number
+          weekly_topic_goal: number
+        }
+        ComputedFields: never
+        Insert: {
+          calorie_target?: number | null
+          challenge_length_days: number
+          challenge_start_date: string
+          client_id: string
+          created_at?: string
+          deleted_at?: string | null
+          effective_from: string
+          id?: string
+          position?: number
+          protein_target_g: number
+          start_weight_kg: number
+          target_weight_kg: number
+          updated_at?: string
+          user_id?: string
+          version?: number
+          water_target_ml: number
+          weekly_goal_minutes: number
+          weekly_topic_goal: number
+        }
+        Update: {
+          calorie_target?: number | null
+          challenge_length_days?: number
+          challenge_start_date?: string
+          client_id?: string
+          created_at?: string
+          deleted_at?: string | null
+          effective_from?: string
+          id?: string
+          position?: number
+          protein_target_g?: number
+          start_weight_kg?: number
+          target_weight_kg?: number
+          updated_at?: string
+          user_id?: string
+          version?: number
+          water_target_ml?: number
+          weekly_goal_minutes?: number
+          weekly_topic_goal?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "goal_versions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       grocery_items: {
         Row: {
           adjusted_quantity: number | null

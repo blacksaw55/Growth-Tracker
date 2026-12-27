@@ -1,6 +1,6 @@
 /**
- * The app's repositories. This is the only file that decides *where* data
- * lives — replace these with Supabase-backed repositories later.
+ * The app's repositories: one per store, kept on this device (IndexedDB).
+ * Signed in, the sync engine keeps them in step with Supabase.
  */
 import type { DailyLogMap } from '@/types/dashboard'
 import type { FitnessState } from '@/types/fitness'
@@ -8,12 +8,14 @@ import type { LearningState } from '@/types/learning'
 import type { NutritionState } from '@/types/nutrition'
 import type { Preferences } from '@/types/preferences'
 import type { WeightState } from '@/types/weight'
-import { createLocalStorageRepository } from './localStorageRepository'
-export { accountNamespace, KEY_PREFIX, readFromNamespace, setStorageNamespace, storageNamespace } from './localStorageRepository'
+import { createDeviceRepository } from './deviceRepository'
+export { accountNamespace, KEY_PREFIX, readFromNamespace, setStorageNamespace, storageNamespace } from './deviceRepository'
 import { migrateLearning, migrateNutrition, migratePreferences } from './migrations'
 import { isDailyLogMap, isFitnessState, isLearningState, isNutritionState, isPreferences, isWeightState } from './validators'
 
 export type { Repository } from './repository'
+export { deviceStorage } from './deviceStorage'
+export { migrationState, openDeviceStorage, rawBackup } from './storageMigration'
 export { createSyncedAutosave, describeStorageError, type Autosave } from './autosave'
 export {
   mergeDailyLogs,
@@ -26,40 +28,40 @@ export {
 export type { StoredEntry } from './repository'
 export { PREFERENCE_DEFAULTS_V2, PREFERENCE_DEFAULTS_V3, PREFERENCE_DEFAULTS_V4 } from './migrations'
 
-export const preferencesRepository = createLocalStorageRepository<Preferences>({
+export const preferencesRepository = createDeviceRepository<Preferences>({
   key: 'preferences',
-  version: 4,
+  version: 5,
   validate: isPreferences,
   migrate: migratePreferences,
 })
 
-export const learningRepository = createLocalStorageRepository<LearningState>({
+export const learningRepository = createDeviceRepository<LearningState>({
   key: 'learning',
   version: 3,
   validate: isLearningState,
   migrate: migrateLearning,
 })
 
-export const dailyLogRepository = createLocalStorageRepository<DailyLogMap>({
+export const dailyLogRepository = createDeviceRepository<DailyLogMap>({
   key: 'daily-log',
   version: 1,
   validate: isDailyLogMap,
 })
 
-export const fitnessRepository = createLocalStorageRepository<FitnessState>({
+export const fitnessRepository = createDeviceRepository<FitnessState>({
   key: 'fitness',
   version: 1,
   validate: isFitnessState,
 })
 
-export const nutritionRepository = createLocalStorageRepository<NutritionState>({
+export const nutritionRepository = createDeviceRepository<NutritionState>({
   key: 'nutrition',
   version: 2,
   validate: isNutritionState,
   migrate: migrateNutrition,
 })
 
-export const weightRepository = createLocalStorageRepository<WeightState>({
+export const weightRepository = createDeviceRepository<WeightState>({
   key: 'weight',
   version: 1,
   validate: isWeightState,

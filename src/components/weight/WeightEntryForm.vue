@@ -25,7 +25,7 @@ function save(): void {
 
 <template>
   <form class="space-y-3" novalidate @submit.prevent="save">
-    <div class="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1fr_2fr_auto] sm:items-end">
+    <div class="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,2fr)_auto] sm:items-end">
       <label :for="ids.kg" class="block">
         <span class="mb-1.5 block text-xs font-medium text-ink-muted">Weight (kg)</span>
         <input :id="ids.kg" v-model.number="kg" type="number" inputmode="decimal" step="0.1" :min="WEIGHT_LIMITS.min" :max="WEIGHT_LIMITS.max" class="field-input h-11 text-base" placeholder="71.0" />

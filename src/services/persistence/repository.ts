@@ -1,9 +1,8 @@
 /**
  * Storage contract used by the Pinia stores.
  *
- * Stores only ever talk to a `Repository<T>`. Stage 2 provides a
- * localStorage implementation; a later stage can swap in a Supabase-backed
- * one with the same async interface without touching any UI component.
+ * Stores only ever talk to a `Repository<T>`; where the data is kept
+ * (IndexedDB, or localStorage as a fallback) is decided in `deviceStorage.ts`.
  */
 /** A stored value plus the revision ids used to merge saves from several tabs. */
 export interface StoredEntry<T> {

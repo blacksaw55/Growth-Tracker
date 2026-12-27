@@ -10,6 +10,7 @@ import { recordId } from './uuid'
 /** Every table the app syncs, parents before children (matches public.sync_tables()). */
 export const SYNC_TABLES = [
   'profiles',
+  'goal_versions',
   'learning_topics',
   'learning_sessions',
   'study_slots',
@@ -41,6 +42,12 @@ export const SYNC_TABLES = [
 ] as const
 
 export type SyncTable = (typeof SYNC_TABLES)[number]
+
+/**
+ * Tables added after Stage 4. If a database doesn't have one yet, the rest
+ * still syncs and those rows wait on this device (see `supabaseTransport`).
+ */
+export const OPTIONAL_TABLES: readonly SyncTable[] = ['goal_versions']
 
 /** Column → value, as sent to / received from the database (JSON). */
 export type Row = Record<string, unknown>
@@ -75,6 +82,13 @@ export interface StoreMapper<S> {
   encode(state: S, ctx: MapperContext): CloudRecord[]
   /** Rebuilds the state from live rows (server or encoded format). */
   decode(rows: RowsByTable, ctx: MapperContext): S
+  /**
+   * True for a row the app filled in by itself (e.g. today's meal plan,
+   * nothing ticked). If another device created the same row first, that
+   * device's row is taken: a device that starts the day offline must never
+   * reset a meal ticked elsewhere.
+   */
+  isAutomatic?(table: SyncTable, row: Row): boolean
 }
 
 export const recordKey = (table: string, clientId: string): string => `${table}\u0001${clientId}`

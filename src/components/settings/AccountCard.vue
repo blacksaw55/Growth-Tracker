@@ -6,15 +6,11 @@ import AppButton from '@/components/common/AppButton.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
 import { buttonClass } from '@/components/common/button'
 import SyncStatus from '@/components/common/SyncStatus.vue'
-import { collectTrackerData } from '@/services/cloud/exportData'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import { useDataExport } from '@/composables/useDataExport'
 import { useAuthStore } from '@/stores/auth'
-import { useDashboardStore } from '@/stores/dashboard'
-import { useFitnessStore } from '@/stores/fitness'
-import { useLearningStore } from '@/stores/learning'
-import { useNutritionStore } from '@/stores/nutrition'
 import { usePreferencesStore } from '@/stores/preferences'
 import { useSyncStore } from '@/stores/sync'
-import { useWeightStore } from '@/stores/weight'
 
 /** Account: profile, sign-in method, sync status, export, sign out — or how to create one in Preview mode. */
 const auth = useAuthStore()
@@ -25,16 +21,7 @@ const nameId = useId()
 const name = ref(preferences.profile.name)
 watch(() => preferences.profile.name, (n) => (name.value = n))
 const message = ref<{ ok: boolean; text: string } | null>(null)
-const exporting = ref(false)
-const exportError = ref<string | null>(null)
-const stores = {
-  preferences,
-  learning: useLearningStore(),
-  dashboard: useDashboardStore(),
-  fitness: useFitnessStore(),
-  nutrition: useNutritionStore(),
-  weight: useWeightStore(),
-}
+const { exporting, exportError, exportData } = useDataExport()
 const signingOut = ref(false)
 
 const providerLabel = computed(() => ({ email: 'Email and password', google: 'Google' })[auth.provider] ?? auth.provider)
@@ -45,26 +32,15 @@ function saveName(): void {
   message.value = result.ok ? { ok: true, text: auth.mode === 'account' ? 'Saved and syncing to your other devices.' : 'Saved.' } : { ok: false, text: result.error }
 }
 
-/**
- * Everything you see right now — including changes from your other devices
- * and changes not sent yet — as JSON. Pending changes are saved first.
- */
-async function exportData(): Promise<void> {
-  exporting.value = true
-  exportError.value = null
-  try {
-    sync.savePendingAll()
-    if (auth.mode === 'account') await Promise.race([sync.flushAll(), new Promise((r) => setTimeout(r, 3000))])
-    const { backupFile, downloadFile } = await import('@/services/cloud/accountSetup')
-    downloadFile(backupFile(collectTrackerData(stores), auth.mode === 'account' ? 'account-export' : 'preview-export'))
-  } catch (error) {
-    exportError.value = error instanceof Error ? error.message : String(error)
-  } finally {
-    exporting.value = false
-  }
+const confirmSignOut = ref(false)
+/** Changes that haven't reached the server: say so before signing out. */
+function askSignOut(): void {
+  if (sync.pendingChanges > 0) confirmSignOut.value = true
+  else void signOut()
 }
 
 async function signOut(): Promise<void> {
+  confirmSignOut.value = false
   signingOut.value = true
   await auth.signOut()
 }
@@ -79,6 +55,9 @@ async function signOut(): Promise<void> {
         <div><dt class="text-xs text-ink-faint">Sync</dt><dd class="flex flex-wrap items-center gap-2"><SyncStatus /><span v-if="overall === 'synced'" class="text-xs text-ink-faint">All changes saved</span></dd></div>
         <div><dt class="text-xs text-ink-faint">Last successful sync</dt><dd class="text-ink">{{ lastSync }}</dd></div>
       </dl>
+      <p v-if="auth.unverified" class="rounded-lg border border-line bg-surface-2/40 px-3 py-2 text-xs text-ink-muted" role="status">
+        You’re using this device’s copy of your account. {{ sync.online ? 'Your sign-in couldn’t be confirmed. If this stays, sign out and in again with the same account; waiting changes are kept.' : 'It will be checked with the server when you’re back online.' }}
+      </p>
       <p v-if="lastError" class="text-xs text-red-300" role="alert">{{ lastError }}</p>
 
       <form class="flex flex-wrap items-end gap-2" @submit.prevent="saveName">
@@ -94,7 +73,7 @@ async function signOut(): Promise<void> {
         <AppButton @click="sync.syncNow()"><RefreshCw /> Sync now</AppButton>
         <RouterLink v-if="auth.provider === 'email'" :to="{ name: 'reset-password' }" :class="buttonClass('secondary', 'md')"><KeyRound /> Change password</RouterLink>
         <AppButton :disabled="exporting" @click="exportData"><Download /> {{ exporting ? 'Preparing…' : 'Export my data (JSON)' }}</AppButton>
-        <AppButton variant="ghost" :disabled="signingOut" @click="signOut"><LogOut /> {{ signingOut ? 'Signing out…' : 'Sign out' }}</AppButton>
+        <AppButton variant="ghost" :disabled="signingOut" @click="askSignOut"><LogOut /> {{ signingOut ? 'Signing out…' : 'Sign out' }}</AppButton>
       </div>
       <p v-if="exportError" class="text-xs text-red-300" role="alert">{{ exportError }}</p>
       <p class="text-[11px] text-ink-faint">
@@ -121,5 +100,10 @@ async function signOut(): Promise<void> {
       <p v-if="exportError" class="text-xs text-red-300" role="alert">{{ exportError }}</p>
       <p class="text-[11px] text-ink-faint">When you sign in, you’ll be asked whether to copy this browser’s data into your account. It is never copied without asking, and it stays here either way.</p>
     </div>
+    <ConfirmDialog
+      :open="confirmSignOut" tone="primary" confirm-label="Sign out" title="Some changes haven’t synced"
+      :description="`${sync.pendingChanges} change${sync.pendingChanges === 1 ? '' : 's'} couldn’t be sent yet. ${sync.online ? 'Signing out tries once more.' : 'You’re offline.'} They stay on this device for this account, and are sent the next time you sign in here with the same account.`"
+      @confirm="signOut" @close="confirmSignOut = false"
+    />
   </BaseCard>
 </template>

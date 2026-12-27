@@ -94,7 +94,7 @@ export interface LearningState {
   /**
    * ISO date → the plan pinned for that day. Today's plan is pinned when the
    * day starts so it doesn't shift while you study; past days are kept
-   * (60 days) as history of what was planned, separate from actual sessions.
+   * (400 days) as history of what was planned, separate from actual sessions.
    */
   dailyPlans: Record<string, PlanItem[]>
   /** Days you chose to skip; their study time moves forward. */

@@ -88,6 +88,8 @@ export const nutritionMapper: StoreMapper<NutritionState> = {
     'grocery_items',
   ],
 
+  isAutomatic: (table, r) => table === 'nutrition_days' || (table === 'meals' && r.has_log !== true && !r.personal_note),
+
   encode: (state, ctx) => {
     const records: CloudRecord[] = []
     state.customFoods.forEach((f, i) =>

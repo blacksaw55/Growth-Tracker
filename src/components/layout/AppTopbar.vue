@@ -17,7 +17,7 @@ const initials = computed(() => profile.value.name.slice(0, 1).toUpperCase())
 </script>
 
 <template>
-  <header class="sticky top-0 z-20 border-b border-line bg-canvas/80 backdrop-blur-md">
+  <header class="sticky top-0 z-20 border-b border-line bg-canvas/80 pt-[env(safe-area-inset-top)] backdrop-blur-md">
     <div class="mx-auto flex h-14 w-full max-w-[1400px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
       <div class="flex min-w-0 items-center gap-3">
         <div class="lg:hidden"><AppLogo /></div>

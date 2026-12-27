@@ -10,7 +10,9 @@ import { useFitnessStore } from '@/stores/fitness'
 import { useLearningStore } from '@/stores/learning'
 import { useNutritionStore } from '@/stores/nutrition'
 import { usePreferencesStore } from '@/stores/preferences'
+import { useRemindersStore } from '@/stores/reminders'
 import { useWeightStore } from '@/stores/weight'
+import AppNotices from './AppNotices.vue'
 import AppSidebar from './AppSidebar.vue'
 import AppTopbar from './AppTopbar.vue'
 import MobileNav from './MobileNav.vue'
@@ -39,6 +41,7 @@ onMounted(async () => {
   // Nutrition needs the workout schedule (gym day or not) to plan today's meals.
   await Promise.all([learning.init(), fitness.init(), weight.init()])
   await Promise.all([nutrition.init(), dashboard.init()])
+  if (stores.every((s) => s.status === 'ready')) useRemindersStore().start()
 })
 </script>
 
@@ -88,6 +91,7 @@ onMounted(async () => {
       </main>
     </div>
 
+    <AppNotices />
     <MobileNav class="lg:hidden" />
   </div>
 </template>

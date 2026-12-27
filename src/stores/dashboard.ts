@@ -193,14 +193,20 @@ export const useDashboardStore = defineStore('dashboard', () => {
     return { ...p, hasEntries: p.currentKg !== null, displayKg: p.currentKg ?? p.startKg, latestDate: weight.latest?.date ?? null }
   })
 
+  /** Checklist items done / planned on a date. Optional items count only when done. */
+  function routineOn(iso: string): { done: number; total: number } {
+    const routineDone = new Set(logFor(iso).completedItemIds)
+    const items = templatesFor(iso).map((item) => ({ optional: item.optional, done: isItemDone(iso, item, routineDone) }))
+    const counted = items.filter((i) => !i.optional || i.done)
+    return { done: counted.filter((i) => i.done).length, total: counted.length }
+  }
+  const hasChecklistOn = (iso: string): boolean => (logs.value[iso]?.completedItemIds.length ?? 0) > 0
+
   /** Real activity for one date, from the saved checklist and study sessions. */
   function activityFor(iso: string): DayActivity {
-    const templates = templatesFor(iso)
-    const routineDone = new Set(logFor(iso).completedItemIds)
     const studied = learning.studyWeek.find((d) => d.date === iso)?.studiedSeconds ?? 0
     const meals = nutrition.summaryFor(iso)
-    // Optional items don't count towards "planned" unless done.
-    const counted = templates.filter((item) => !item.optional || isItemDone(iso, item, routineDone))
+    const routine = routineOn(iso)
     return {
       date: iso,
       learningMinutes: Math.round(studied / 60),
@@ -208,8 +214,8 @@ export const useDashboardStore = defineStore('dashboard', () => {
       workoutCompleted: fitness.isWorkoutDoneOn(iso),
       mealsCompleted: meals?.requiredDone ?? 0,
       mealsPlanned: meals?.requiredMeals ?? 0,
-      tasksCompleted: counted.filter((item) => isItemDone(iso, item, routineDone)).length,
-      tasksPlanned: counted.length,
+      tasksCompleted: routine.done,
+      tasksPlanned: routine.total,
     }
   }
 
@@ -257,6 +263,8 @@ export const useDashboardStore = defineStore('dashboard', () => {
     weightStatus,
     week,
     weeklySummary,
+    routineOn,
+    hasChecklistOn,
     setScheduleItemCompleted,
   }
 })

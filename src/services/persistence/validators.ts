@@ -46,7 +46,7 @@ import type {
   PlannedMeal,
   WaterEntry,
 } from '@/types/nutrition'
-import type { Preferences, PreferencesV1, PreferencesV2, PreferencesV3 } from '@/types/preferences'
+import type { GoalVersion, Preferences, PreferencesV1, PreferencesV2, PreferencesV3, PreferencesV4 } from '@/types/preferences'
 import type { WeightEntry, WeightState } from '@/types/weight'
 import { isISODate, isTime, isValidTimeZone } from '@/utils/date'
 
@@ -203,7 +203,28 @@ export function isPreferencesV2(v: unknown): v is PreferencesV2 {
   )
 }
 
+function isGoalVersion(v: unknown): v is GoalVersion {
+  return (
+    isRecord(v) &&
+    isFiniteNumber(v.proteinTargetG) &&
+    (v.calorieTarget === null || isFiniteNumber(v.calorieTarget)) &&
+    isFiniteNumber(v.waterTargetMl) &&
+    isFiniteNumber(v.weeklyGoalMinutes) &&
+    isFiniteNumber(v.weeklyTopicGoal) &&
+    isFiniteNumber(v.startWeightKg) &&
+    isFiniteNumber(v.targetWeightKg) &&
+    isISODate(v.challengeStartDate) &&
+    isIntIn(v.challengeLengthDays, 1, 366)
+  )
+}
+
 export function isPreferences(v: unknown): v is Preferences {
+  if (!isPreferencesV4(v)) return false
+  const history = (v as unknown as Record<string, unknown>).goalHistory
+  return isRecord(history) && Object.entries(history).every(([from, goals]) => isISODate(from) && isGoalVersion(goals))
+}
+
+export function isPreferencesV4(v: unknown): v is PreferencesV4 {
   return isPreferencesV3(v) && isIntIn((v as unknown as Record<string, unknown>).waterTargetMl, 0, 20_000)
 }
 

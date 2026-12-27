@@ -36,6 +36,8 @@ import {
 export const fitnessMapper: StoreMapper<FitnessState> = {
   tables: ['workout_templates', 'template_exercises', 'workout_schedule', 'fitness_days', 'workout_sessions', 'exercises', 'exercise_sets'],
 
+  isAutomatic: (table, r) => table === 'fitness_days' && r.recovery_done !== true,
+
   encode: (state, ctx) => {
     const records: CloudRecord[] = []
     const templateIds = new Set(state.templates.map((t) => t.id))

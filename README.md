@@ -11,7 +11,7 @@ A personal productivity app for a **120-day career and fitness journey**: daily 
 | 3.1 | Water, food notes, monthly workout analytics, PG estimates, history fixes | ✅ |
 | 4 | Supabase accounts, cloud database and cross-device sync | ✅ built; database, security and sync verified live (Stage 4.2). Browser sign-in, emails and Google still to verify |
 
-> **Preview mode.** There is no sign-in yet. All data is saved in **this browser's localStorage**. A small "Preview mode" marker in the header says so. Clearing site data resets the app.
+> **Two ways to use it.** Without signing in, everything stays on this device (Preview mode). With an account it syncs between your devices. Both keep working offline. Clearing this site's data in the browser removes what hasn't synced, so export a backup first (Settings › Storage and sync).
 
 ---
 
@@ -23,7 +23,8 @@ A personal productivity app for a **120-day career and fitness journey**: daily 
 | Build | Vite 8 |
 | Styling | Tailwind CSS v4 (`@tailwindcss/vite`), design tokens in `src/style.css` |
 | State | Pinia (setup stores) |
-| Persistence | Own repository layer over `localStorage` (no extra dependency). Supabase-ready |
+| Persistence | Own repository layer over IndexedDB (no extra dependency), synced to Supabase when signed in |
+| Installable / offline | `vite-plugin-pwa` 2 with Workbox precaching (`src/sw.ts`) |
 | Routing | Vue Router |
 | Charts | Chart.js (tree-shaken: bar and line charts), wrapped in `BarChart.vue` / `LineChart.vue` and loaded on first use (`src/utils/loadChart.ts`) |
 | Icons | Lucide (`@lucide/vue`, the maintained successor of `lucide-vue-next`) |
@@ -225,7 +226,7 @@ src/
   data/          learningRoadmap, defaultStudySchedule, mealPlan, foods, workoutPlan, dailyRoutine
                  ← templates/seeds, not progress
   services/      nutrition.ts, fitness.ts, weight.ts   ← pure business logic (unit-tested)
-    persistence/ repository.ts (interface), localStorageRepository.ts, autosave.ts, merge.ts,
+    persistence/ repository.ts (interface), deviceRepository.ts, deviceStorage.ts (IndexedDB), storageMigration.ts, autosave.ts, merge.ts,
                  migrations.ts, validators.ts, index.ts (the repositories)
   stores/        preferences, learning, fitness, nutrition, weight, dashboard
   types/         common, dashboard, learning, preferences, fitness, nutrition, weight, chart
@@ -237,11 +238,11 @@ tests/           *.test.ts (node --test) + support/ (alias resolver)
 ### State and persistence
 
 ```
-UI components ──► Pinia stores ──► Repository<T> (interface) ──► localStorageRepository  (Stage 2)
+UI components ──► Pinia stores ──► Repository<T> (interface) ──► deviceRepository (IndexedDB)
                                                              └─► supabaseRepository      (Stage 3, same interface)
 ```
 
-- **Stores never touch `localStorage` directly.** Each store calls `load()` once in `init()`, then saves through `createAutosave()`. Saves are debounced by 300 ms and flushed on `pagehide` / `visibilitychange`, so a quick refresh never loses an edit.
+- **Stores never touch the device storage directly.** Each store calls `load()` once in `init()`, then saves through `createAutosave()`. Saves are debounced by 300 ms and flushed on `pagehide` / `visibilitychange`, so a quick refresh never loses an edit.
 - **Repositories are async** (`Promise`-based), so a network-backed implementation can replace them without changing any store or component.
 - **Stored data:**
   - **Envelope:** stored as `{ version, savedAt, data }` under `my-growth-tracker:<key>`.
@@ -274,7 +275,7 @@ The app has two modes:
 | | Preview mode | Account |
 | --- | --- | --- |
 | When | Not signed in (or Supabase not configured) | Signed in |
-| Data | This browser's localStorage (`my-growth-tracker:<store>`) — exactly as before | The Supabase database, plus a local copy per account (`my-growth-tracker:u:<user id>:<store>`) |
+| Data | This browser's IndexedDB (`my-growth-tracker:<store>`) | The Supabase database, plus a local copy per account (`my-growth-tracker:u:<user id>:<store>`) |
 | Header | "Preview mode · Sign in to sync" | Sync status: Synced · Saving · Pending changes · Offline · Sync failed — Retry |
 
 Signing in, out or switching accounts reloads the app into that account's own storage, so one account's data never appears for another, not even briefly. Nothing renders until sign-in is resolved.
@@ -334,7 +335,7 @@ On every start a signed-in account is **locked** (nothing loads, writes or seeds
 ### Synchronization architecture
 
 ```
-Store (Pinia) ── local copy per account (localStorage, two-tab merge as before)
+Store (Pinia) ── local copy per account (IndexedDB, two-tab merge as before)
       │
       └─ cloud engine (one per store) ── sync_push / sync_pull RPCs ── Postgres (RLS)
                      ▲                                                   │
@@ -511,7 +512,7 @@ See *Accounts and cloud sync › Supabase setup* above (CLI `db push` or the SQL
    - A weekly goal above the slot hours is rejected.
    - Changing the start date updates the challenge day, the roadmap dates and the plan.
    - The changes survive a refresh.
-10. **Automated tests:** `npm test` — 149 tests, Node 22.12+ (tested on 22.23; Node 24 works too). Stage 4.2 adds 5 (`cloudSecurity`: secret keys refused, permissions on every table without automatic grants, profiles for accounts older than the migrations; `cloudStores`: a change made just before Realtime starts listening is still picked up). Stage 4.1 adds 18 audit regressions (`cloudLifecycle` and additions to `cloudSync` / `accountSetup`): the exact two-device / repeated-refresh weight loss, stale-copy updates and deletions, all six stores over three refreshes, offline changes and deletions across refreshes, a page closed before the local save, storage full, no false *Synced*, import with same-date weigh-ins / two active workouts / notes / meals / grocery on both sides (and a re-run), export vs app vs database, and every start-up state. Stage 4 added 37 (`cloudMappers`, `cloudSync`, `accountSetup`, `cloudStores`): every store round-trips through a **real PostgreSQL** (PGlite, in-process, all ten migrations, row-level security, the real `sync_push` / `sync_pull`); two-device sync (concurrent water, notes in different fields, same-field edits, delete vs edit, deletions not reappearing, timer, two active workouts); offline + refresh with pending changes; first load offline; account isolation; import (summary, backup, interrupted import + retry, repeat import, relationships and history, start fresh twice, progress on both devices); the real stores syncing between two simulated devices. These use the real SQL but not Supabase's HTTP/Auth/Realtime services.
+10. **Automated tests:** `npm test` — the full offline suite (149 tests before Stage 5; see Stage 5 for the new ones), Node 22.12+ (tested on 22.23; Node 24 works too). Stage 4.2 adds 5 (`cloudSecurity`: secret keys refused, permissions on every table without automatic grants, profiles for accounts older than the migrations; `cloudStores`: a change made just before Realtime starts listening is still picked up). Stage 4.1 adds 18 audit regressions (`cloudLifecycle` and additions to `cloudSync` / `accountSetup`): the exact two-device / repeated-refresh weight loss, stale-copy updates and deletions, all six stores over three refreshes, offline changes and deletions across refreshes, a page closed before the local save, storage full, no false *Synced*, import with same-date weigh-ins / two active workouts / notes / meals / grocery on both sides (and a re-run), export vs app vs database, and every start-up state. Stage 4 added 37 (`cloudMappers`, `cloudSync`, `accountSetup`, `cloudStores`): every store round-trips through a **real PostgreSQL** (PGlite, in-process, all ten migrations, row-level security, the real `sync_push` / `sync_pull`); two-device sync (concurrent water, notes in different fields, same-field edits, delete vs edit, deletions not reappearing, timer, two active workouts); offline + refresh with pending changes; first load offline; account isolation; import (summary, backup, interrupted import + retry, repeat import, relationships and history, start fresh twice, progress on both devices); the real stores syncing between two simulated devices. These use the real SQL but not Supabase's HTTP/Auth/Realtime services.
     **Live checks** against your Supabase dev project: `npm run test:live` (anonymous access refused, session restore, Realtime between two clients, concurrent edits, user isolation through the REST API and RPCs, cross-user foreign keys refused, expired token, account switching, password reset and callback errors, optional registration). Needs `.env.local` plus `.env.test.local` with `TEST_USER_A_EMAIL`, `TEST_USER_A_PASSWORD`, `TEST_USER_B_EMAIL`, `TEST_USER_B_PASSWORD` (two test users you create in *Authentication → Users → Add user*, "Auto confirm"); skipped otherwise. `security.live.ts` fills all 29 synced tables with realistic data, loads it on a second session, then checks every table and all 9 cross-table links against a second user and a visitor. Both test accounts must be empty; the suite puts them back as they were.
     Earlier: 89 tests — the 79 below plus 10 from the final Stage 3.1 corrections: study-schedule history on the dashboard, including days the app wasn't opened, ticks on past days, several edits on one day, refresh, data upgrade, two tabs; and on-demand loading of guides, drills and Chart.js. 79 earlier tests — the 50 from Stage 3 plus 29 for Stage 3.1: water counting, notes, PG estimates, planned vs eaten gaps, monthly analytics, PB improvements, the zero-set check, schedule history (including days the app wasn't opened), weight rounding, data upgrades and two-tab merges. Stage 3: nutrition maths, planned vs consumed, optional meals, grocery quantities, attendance, previous performance and PBs, weight averages and plateau check, preferences upgrade, two-tab merges, and store-level checks for dashboard sync, date rollover, recovery days and refresh persistence with a mocked clock).
 
@@ -537,13 +538,10 @@ See *Accounts and cloud sync › Supabase setup* above (CLI `db push` or the SQL
 
 ## Roadmap
 
-### Stage 5 (next)
-- PWA / installable app and fuller offline support (IndexedDB instead of localStorage for the account cache).
-- The Progress page (cross-module trends over the 120 days).
+Stage 5 (installable app, offline, analytics) is described below in [Stage 5](#stage-5-installable-app-offline-use-and-progress). Stage 6 hasn't started.
 
 ### Known limitations (Stage 4)
 - Live checks (`npm run test:live`) need your development project; until then they're listed as skipped. Browser-only flows (Google sign-in, clicking the email links) are verified by hand — see the checklist in the Stage 4.1 report.
-- The account's local copy and the server-row cache live in localStorage (about 5 MB per site). A full year of detailed logs fits, but if storage fills up the cache is skipped and the next start does a full download. Stage 5 moves this to IndexedDB.
 - Same-field edits on two devices: the later save wins (no side-by-side "choose a version" screen).
 - Account deletion is done in the Supabase dashboard, not in the app.
 
@@ -553,3 +551,69 @@ See *Accounts and cloud sync › Supabase setup* above (CLI `db push` or the SQL
 - Notes can be added for today and the last 7 days the app was opened (a day needs a record); older notes are read-only.
 - Water inside meals is counted only for the water food in a meal (e.g. pre-workout, sattu drink); milk, curd and tea are not counted as water.
 - A month in progress is compared with the whole previous month, and strength progression uses the heaviest logged set (not estimated 1-rep max).
+
+## Stage 5: installable app, offline use and Progress
+
+### Installing
+The app must be served over **HTTPS** (or `localhost`). The dev server (`npm run dev`) never installs a service worker; use `npm run build && npm run preview` (port 4173).
+
+| Device | How |
+| --- | --- |
+| Android (Chrome) | Settings › Install app, or the browser menu › *Add to Home screen* |
+| Windows / Mac (Chrome, Edge) | Settings › Install app, or the install icon in the address bar |
+| iPhone / iPad | Open in Safari › Share › *Add to Home Screen* › Add. The home-screen app has its own storage: sign in there |
+
+The app never interrupts you with an install prompt. Icons are in `public/icons`; the manifest is `src/pwa/manifest.ts`.
+
+### Service worker (`src/sw.ts`)
+- Stores the app's own built files only: every page, guide, drill and Chart.js, including pages you haven't opened yet.
+- Requests to Supabase are never intercepted or stored. Sign-in and password links always go to the network; nothing with a code or token is cached.
+- It is active from the second page load after the first online visit. Settings shows **Works offline: Yes** when ready.
+
+### Updates
+A new version downloads in the background and waits. *"A new version of Growth Tracker is available."* offers **Update now** (saves everything, then reloads once) or **Later**. Other open tabs are told to reload; they are never reloaded for you. Raise `version` in `package.json` with each release.
+
+### Where data is stored (IndexedDB)
+Database `my-growth-tracker`, version 1:
+
+| Store | Holds |
+| --- | --- |
+| `records` | Each tracker store, the confirmed server rows with their cursor and revisions, the pending changes and deletions, and whether an account finished set-up. Accounts are separated by key (`u:<user id>:…`); Preview has no prefix |
+| `backups` | The untouched copy made before the move from localStorage |
+| `meta` | The state of that move |
+
+Reads come from memory; writes are saved in transactions with a sequence number, so a tab with old data can't overwrite newer data (it merges first). A page that is closed mid-save leaves a small journal in localStorage that is replayed at the next start. Small display settings, reminder settings and the Supabase session stay in localStorage.
+
+### Moving from localStorage
+Happens once, at the first start: find every record → back it up and copy it in one transaction → read it back and compare byte for byte → mark complete. The originals in localStorage are **kept** and never read again. If anything fails, nothing is changed and the app shows *"Your saved data couldn't be opened"* with **Try again** and **Download a backup**; it never starts with empty data.
+
+### Offline use and reconnecting
+- Everything works offline except creating an account, signing in, password reset, and the **first** download of an account on a device.
+- An account set up on this device opens from its local copy, even if the sign-in expired. The session is never imitated: nothing is sent until the server accepts it again. The header says **Offline — saved on this device**.
+- On reconnect: pull first, merge by record, then push. Sync also runs when the app becomes visible, on **Sync now**, and with growing pauses after a failure (2 s to 60 s). Background Sync (Chrome, Edge, Android) only wakes an open page; everything works without it.
+- If two devices create the same day by themselves (e.g. today's meal plan), the one with something ticked wins.
+- Signing out with unsent changes asks first. They stay on this device under that account.
+
+### Progress page and its rules
+All calculations are pure functions in `src/services/analytics.ts`, tested in `tests/analytics.test.ts`.
+
+- Only days from the challenge start to today count. Today adds to totals, but never counts as missed.
+- **Streak:** days in a row with at least 60% of the routine done.
+- **Protein** target reached from 90% (values are estimates); **calories** within 10%; **water** at 100%.
+- Averages use days with a record. Unknown foods are reported, not counted as zero. PG estimates are marked.
+- Workouts, study and meals are judged by the plan each day had. Rest, recovery and free days are never missed.
+- An unfinished week or month is compared with the same number of days of the one before.
+
+### Goal history
+From Stage 5 on, every change of goals is stored with its date (`goalHistory`, table `goal_versions`, migration `20261228000100`). Goals from before that were never recorded, so those days use your first recorded goals and the page says so. Until the migration is applied to a database, everything else syncs and the goal history waits on the device.
+
+### Reminders
+Off by default, set per device, with quiet hours, in the challenge time zone, and once across tabs. They work **only while the app is open** (also in the background). Reminders with the app closed would need Web Push: a VAPID key pair, a table of push subscriptions, and a scheduled Supabase Edge Function that sends them. That isn't built.
+
+### Backups
+Settings › Storage and sync: **Export backup** is what you see now, including unsent changes. **Full device backup** is the raw content for every account used on this device (never sessions or passwords); keep it private.
+
+### Testing
+`npm test` runs everything offline. New in Stage 5: `deviceStorage` (move, interruption, full disk, tabs, isolation), `offline` (restart, reconnect, deletions, expired session), `analytics` (120 days), `reminders`, `pwa`.
+
+Check by hand on a real phone: install from Chrome on Android and Safari on iPhone; open in flight mode; log water, a workout set and a weigh-in; reconnect and see **Synced**; check the space around the camera cut-out and home bar; turn on a reminder with system notifications.

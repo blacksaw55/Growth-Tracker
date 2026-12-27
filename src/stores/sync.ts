@@ -5,7 +5,7 @@ import type { StoreKey } from '@/services/cloud/mappers'
 import type { SyncTable } from '@/services/cloud/rows'
 import type { AppSupabaseClient } from '@/services/cloud/supabase'
 import type { SyncTransport } from '@/services/cloud/transport'
-import { accountNamespace, KEY_PREFIX } from '@/services/persistence'
+import { accountNamespace, deviceStorage, KEY_PREFIX } from '@/services/persistence'
 
 /** The sync code is loaded only when signed in (Preview mode never downloads it). */
 const loadCloud = () =>
@@ -29,7 +29,7 @@ function localCache(userId: string, store: string) {
   const pendingKey = `${key}:pending`
   const read = <T>(k: string): T | null => {
     try {
-      const raw = localStorage.getItem(k)
+      const raw = deviceStorage().getItem(k)
       return raw ? (JSON.parse(raw) as T) : null
     } catch {
       return null
@@ -37,12 +37,12 @@ function localCache(userId: string, store: string) {
   }
   return {
     load: () => read<{ cursor: string | null; rows: never[] }>(key),
-    save: (value: unknown) => localStorage.setItem(key, JSON.stringify(value)),
+    save: (value: unknown) => deviceStorage().setItem(key, JSON.stringify(value)),
     loadPending: () => read<PendingEntry[]>(pendingKey),
-    savePending: (entries: PendingEntry[]) => localStorage.setItem(pendingKey, JSON.stringify(entries)),
+    savePending: (entries: PendingEntry[]) => deviceStorage().setItem(pendingKey, JSON.stringify(entries)),
     clear: () => {
-      localStorage.removeItem(key)
-      localStorage.removeItem(pendingKey)
+      deviceStorage().removeItem(key)
+      deviceStorage().removeItem(pendingKey)
     },
   }
 }
@@ -66,6 +66,8 @@ export const useSyncStore = defineStore('sync', () => {
   let client: AppSupabaseClient | null = null
   let channel: ReturnType<AppSupabaseClient['channel']> | null = null
   let lastWake = 0
+  /** What the browser says about the connection (a request may still fail when true). */
+  const online = ref(typeof navigator === 'undefined' || navigator.onLine !== false)
 
   function requestPull(store: StoreKey): void {
     const existing = pullTimers.get(store)
@@ -83,7 +85,33 @@ export const useSyncStore = defineStore('sync', () => {
     return Promise.all([...engines.values()].map((e) => e.sync())).then(() => undefined)
   }
 
-  /** Catch up when the device comes back online or the tab becomes visible again. */
+  function onOnline(): void {
+    online.value = true
+    lastWake = Date.now()
+    void syncNow()
+  }
+  function onOffline(): void {
+    online.value = false
+    savePendingAll()
+    requestBackgroundSync()
+  }
+
+  /**
+   * Where supported (Chrome, Edge, Android), asks the browser to wake this
+   * page when the connection returns, even if it is in the background. Only
+   * an extra: reconnecting, reopening and coming back to the app all sync too.
+   */
+  function requestBackgroundSync(): void {
+    if (typeof navigator === 'undefined' || !navigator.serviceWorker?.controller) return
+    void navigator.serviceWorker.ready
+      .then((r) => (r as unknown as { sync?: { register(tag: string): Promise<void> } }).sync?.register('mgt-sync'))
+      .catch(() => undefined)
+  }
+  function onWorkerMessage(event: MessageEvent<{ type?: string }>): void {
+    if (event.data?.type === 'sync-now') void syncNow()
+  }
+
+  /** Catch up when the tab becomes visible again (at most every 15 s). */
   function onWake(): void {
     if (Date.now() - lastWake < 15_000) return
     lastWake = Date.now()
@@ -92,13 +120,15 @@ export const useSyncStore = defineStore('sync', () => {
 
   async function subscribeRealtime(uid: string): Promise<void> {
     if (!client || channel) return
-    const { MAPPERS, SYNC_TABLES } = await loadCloud()
+    const { MAPPERS, OPTIONAL_TABLES, SYNC_TABLES } = await loadCloud()
     /** Which store owns each table (Realtime notices are routed by table). */
     const STORE_OF_TABLE = new Map<SyncTable, StoreKey>(
       (Object.entries(MAPPERS) as [StoreKey, { tables: readonly SyncTable[] }][]).flatMap(([key, mapper]) => mapper.tables.map((t) => [t, key] as const)),
     )
     channel = client.channel(`mgt-sync-${uid}`)
     for (const table of SYNC_TABLES) {
+      // Listening to a table the database doesn't have would break the whole channel. Goal changes also change the profile, which is announced.
+      if (OPTIONAL_TABLES.includes(table)) continue
       channel.on(
         'postgres_changes' as never,
         { event: '*', schema: 'public', table, filter: table === 'profiles' ? `id=eq.${uid}` : `user_id=eq.${uid}` },
@@ -135,7 +165,9 @@ export const useSyncStore = defineStore('sync', () => {
     client = supabase
     transport = customTransport ?? null
     void subscribeRealtime(uid)
-    window.addEventListener('online', onWake)
+    window.addEventListener('online', onOnline)
+    window.addEventListener('offline', onOffline)
+    if (typeof navigator !== 'undefined') navigator.serviceWorker?.addEventListener('message', onWorkerMessage)
     // Save every store's unsent changes when the page is hidden or closed.
     window.addEventListener('pagehide', savePendingAll)
     document.addEventListener('visibilitychange', () => {
@@ -191,6 +223,8 @@ export const useSyncStore = defineStore('sync', () => {
   const overall = computed<OverallSyncStatus>(() => {
     if (mode.value === 'preview') return 'preview'
     const list = Object.values(statuses) as CloudSyncSnapshot[]
+    // Without a connection nothing here is confirmed up to date, even with no changes waiting.
+    if (!online.value) return 'offline'
     if (list.some((s) => s.status === 'error')) return 'error'
     if (list.some((s) => s.status === 'offline')) return 'offline'
     if (list.some((s) => s.status === 'syncing')) return 'saving'
@@ -220,9 +254,10 @@ export const useSyncStore = defineStore('sync', () => {
     engines.clear()
     if (channel && client) await client.removeChannel(channel)
     channel = null
-    window.removeEventListener('online', onWake)
+    window.removeEventListener('online', onOnline)
+    window.removeEventListener('offline', onOffline)
     window.removeEventListener('pagehide', savePendingAll)
   }
 
-  return { mode, setupPending, loadError, userId, statuses, overall, pendingChanges, lastError, lastSyncedAt, activate, connect, syncNow, flushAll, savePendingAll, deactivate }
+  return { mode, online, setupPending, loadError, userId, statuses, overall, pendingChanges, lastError, lastSyncedAt, activate, connect, syncNow, flushAll, savePendingAll, deactivate }
 })

@@ -108,6 +108,7 @@ describe('LIVE Supabase (development project)', () => {
   let clientB!: SupabaseClient
   let userA = ''
   let userB = ''
+  let mayClean = false
   let beforeB: { profiles: Record<string, unknown>[]; study_timer: unknown[] } | null = null
   const entryId = `live-test-${Date.now()}`
 
@@ -119,6 +120,15 @@ describe('LIVE Supabase (development project)', () => {
     userA = await signIn(laptopA, 'A')
     await signIn(phoneA, 'A')
     userB = await signIn(clientB, 'B')
+    // These tests write and delete rows: never run them over an account someone is using.
+    for (const [client, who] of [[laptopA, 'A'], [clientB, 'B']] as const) {
+      const { data, error } = await client.rpc('sync_pull', { p_since: null, p_tables: null })
+      // Before the migrations exist this fails; the first test explains that.
+      if (error) continue
+      const used = Object.entries((data as { tables: Record<string, unknown[]> }).tables).filter(([t, rows]) => t !== 'profiles' && rows.length).map(([t]) => t)
+      assert.deepEqual(used, [], `test account ${who} already has data; use an empty test account`)
+    }
+    mayClean = true
     // The import test (B) also writes the settings and the single timer row: remember how they were.
     const { data } = await clientB.rpc('sync_pull', { p_since: null, p_tables: ['profiles', 'study_timer'] })
     beforeB = (data as { tables: typeof beforeB } | null)?.tables ?? null
@@ -216,7 +226,7 @@ describe('LIVE Supabase (development project)', () => {
     await signIn(shared, 'A')
     const a = await shared.rpc('sync_pull', { p_since: null, p_tables: ['weight_history'] })
     assert.ok((a.data as { tables: { weight_history: { client_id: string }[] } }).tables.weight_history.some((r) => r.client_id === entryId))
-    await shared.auth.signOut()
+    await shared.auth.signOut({ scope: 'local' })
     await signIn(shared, 'B')
     const b = await shared.rpc('sync_pull', { p_since: null, p_tables: ['weight_history'] })
     assert.ok(!(b.data as { tables: { weight_history: { client_id: string }[] } }).tables.weight_history.some((r) => r.client_id === entryId))
@@ -354,7 +364,7 @@ describe('LIVE Supabase (development project)', () => {
   })
 
   after(async () => {
-    if (!ready) return
+    if (!mayClean) return
     // Remove every row the test accounts wrote (RLS: each can only delete its own).
     for (const client of [laptopA, clientB]) {
       for (const table of [...SYNC_TABLES].reverse()) {
@@ -368,8 +378,8 @@ describe('LIVE Supabase (development project)', () => {
         const { id: _id, created_at: _created, updated_at: _updated, ...profile } = beforeB.profiles[0]!
         await client.from('profiles').update(profile).eq('id', userB)
       }
-      await client.auth.signOut()
+      await client.auth.signOut({ scope: 'local' })
     }
-    await phoneA.auth.signOut()
+    await phoneA.auth.signOut({ scope: 'local' })
   })
 })

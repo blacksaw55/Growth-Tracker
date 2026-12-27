@@ -95,7 +95,10 @@ export function mergeLearningState(base: LearningState, local: LearningState, re
 
 /** Settings are merged field by field (e.g. time zone changed here, calorie target there). */
 export function mergePreferences(base: Preferences, local: Preferences, remote: Preferences): Preferences {
-  return mergeRecord(base as never, local as never, remote as never) as unknown as Preferences
+  return {
+    ...(mergeRecord(base as never, local as never, remote as never) as unknown as Preferences),
+    goalHistory: mergeRecord(base.goalHistory, local.goalHistory, remote.goalHistory, mergeItem),
+  }
 }
 
 const mergeDailyLog: Merge<DailyLog> = (base, local, remote) => {

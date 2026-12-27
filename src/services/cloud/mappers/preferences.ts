@@ -1,12 +1,12 @@
-/** Preferences ⇄ public.profiles (one row per user, id = user id). */
+/** Preferences ⇄ public.profiles (one row per user, id = user id) and public.goal_versions (one row per goal change). */
 import { PREFERENCE_DEFAULTS_V2, PREFERENCE_DEFAULTS_V3, PREFERENCE_DEFAULTS_V4 } from '@/services/persistence/migrations'
-import type { Preferences } from '@/types/preferences'
-import { bool, date, num, numOrNull, rec, str, type StoreMapper } from '../rows'
+import type { GoalHistory, Preferences } from '@/types/preferences'
+import { bool, date, num, numOrNull, ordered, rec, str, type StoreMapper } from '../rows'
 
 export const PROFILE_CLIENT_ID = 'me'
 
 export const preferencesMapper: StoreMapper<Preferences> = {
-  tables: ['profiles'],
+  tables: ['profiles', 'goal_versions'],
   encode: (p) => [
     rec('profiles', PROFILE_CLIENT_ID, {
       display_name: p.profileName,
@@ -24,9 +24,37 @@ export const preferencesMapper: StoreMapper<Preferences> = {
       grocery_include_optional: p.groceryIncludeOptional,
       water_target_ml: p.waterTargetMl,
     }),
+    ...Object.entries(p.goalHistory).map(([from, g]) =>
+      rec('goal_versions', from, {
+        effective_from: from,
+        protein_target_g: g.proteinTargetG,
+        calorie_target: g.calorieTarget,
+        water_target_ml: g.waterTargetMl,
+        weekly_goal_minutes: g.weeklyGoalMinutes,
+        weekly_topic_goal: g.weeklyTopicGoal,
+        start_weight_kg: g.startWeightKg,
+        target_weight_kg: g.targetWeightKg,
+        challenge_start_date: g.challengeStartDate,
+        challenge_length_days: g.challengeLengthDays,
+      }),
+    ),
   ],
   decode: (rows) => {
     const r = rows.profiles?.[0] ?? {}
+    const goalHistory: GoalHistory = {}
+    for (const g of ordered(rows.goal_versions)) {
+      goalHistory[date(g.effective_from)] = {
+        proteinTargetG: num(g.protein_target_g),
+        calorieTarget: numOrNull(g.calorie_target),
+        waterTargetMl: num(g.water_target_ml),
+        weeklyGoalMinutes: num(g.weekly_goal_minutes),
+        weeklyTopicGoal: num(g.weekly_topic_goal),
+        startWeightKg: num(g.start_weight_kg),
+        targetWeightKg: num(g.target_weight_kg),
+        challengeStartDate: date(g.challenge_start_date),
+        challengeLengthDays: num(g.challenge_length_days),
+      }
+    }
     // A brand-new profile has nulls until the account is initialised; fall back to the defaults.
     return {
       profileName: str(r.display_name, 'Parakh'),
@@ -43,6 +71,7 @@ export const preferencesMapper: StoreMapper<Preferences> = {
       excludedFoodIds: Array.isArray(r.excluded_food_keys) ? r.excluded_food_keys.map(String) : [],
       groceryIncludeOptional: r.grocery_include_optional === undefined || r.grocery_include_optional === null ? true : bool(r.grocery_include_optional),
       waterTargetMl: num(r.water_target_ml, PREFERENCE_DEFAULTS_V4.waterTargetMl),
+      goalHistory,
     }
   },
 }

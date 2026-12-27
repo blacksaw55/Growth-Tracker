@@ -24,10 +24,31 @@ export interface Preferences {
   groceryIncludeOptional: boolean
   /** Daily water target (ml). */
   waterTargetMl: number
+  /** Every set of goals, by the date it applied from. See `services/goals.ts`. */
+  goalHistory: GoalHistory
 }
 
+/** The goals progress is measured against, as they were from one date on. */
+export interface GoalVersion {
+  proteinTargetG: number
+  calorieTarget: number | null
+  waterTargetMl: number
+  weeklyGoalMinutes: number
+  weeklyTopicGoal: number
+  startWeightKg: number
+  targetWeightKg: number
+  challengeStartDate: string
+  challengeLengthDays: number
+}
+
+/** ISO date the goals applied from → the goals. */
+export type GoalHistory = Record<string, GoalVersion>
+
+/** Stage 3.1 – 4 shape (storage version 4, before goal history). */
+export type PreferencesV4 = Omit<Preferences, 'goalHistory'>
+
 /** Stage 3 shape (before the water target). */
-export type PreferencesV3 = Omit<Preferences, 'waterTargetMl'>
+export type PreferencesV3 = Omit<PreferencesV4, 'waterTargetMl'>
 
 /** Preferences saved by Stage 2 (storage version 1). */
 export interface PreferencesV1 {

@@ -29,6 +29,8 @@ export const TIMER_CLIENT_ID = 'timer'
 export const learningMapper: StoreMapper<LearningState> = {
   tables: ['learning_topics', 'learning_sessions', 'study_slots', 'study_schedule_versions', 'study_day_plans', 'study_skipped_days', 'study_timer'],
 
+  isAutomatic: (table) => table === 'study_day_plans',
+
   encode: (state, ctx) => {
     const topicIds = new Set(state.topics.map((t) => t.id))
     const records: CloudRecord[] = []

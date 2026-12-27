@@ -2,6 +2,9 @@ import { fileURLToPath, URL } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig, loadEnv } from 'vite'
+import { VitePWA } from 'vite-plugin-pwa'
+import { manifest } from './src/pwa/manifest.ts'
+import pkg from './package.json' with { type: 'json' }
 import { isPrivilegedKey } from './src/services/cloud/apiKey.ts'
 
 // https://vite.dev/config/
@@ -15,7 +18,23 @@ export default defineConfig(({ mode }) => {
       // Remove this `apply` property to enable devtools for build as well
       apply: 'serve',
     },
-    plugins: [vue(), tailwindcss()],
+    define: { __APP_VERSION__: JSON.stringify(pkg.version) },
+    plugins: [
+      vue(),
+      tailwindcss(),
+      // Only in production builds: the dev server never installs a service worker.
+      VitePWA({
+        strategies: 'injectManifest',
+        srcDir: 'src',
+        filename: 'sw.ts',
+        injectRegister: null, // src/stores/pwa.ts registers it
+        injectManifest: {
+          // Every route, guide, drill and Chart.js chunk, so pages never opened before work offline too.
+          globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
+        },
+        manifest,
+      }),
+    ],
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url)),

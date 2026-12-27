@@ -488,7 +488,7 @@ export const useNutritionStore = defineStore('nutrition', () => {
 
   // ── Water ──────────────────────────────────────────────────────────────
   const waterToday = computed<WaterSummary>(() => summarizeWater(today.value, preferences.nutritionGoal.waterTargetMl))
-  const waterFor = (date: string): WaterSummary => summarizeWater(state.value.days[date] ?? null, preferences.nutritionGoal.waterTargetMl)
+  const waterFor = (date: string): WaterSummary => summarizeWater(state.value.days[date] ?? null, preferences.goalsOn(date).goals.waterTargetMl)
 
   function validWaterMl(ml: number): string | null {
     const { min, max } = FOOD_LIMITS.waterEntryMl
@@ -592,7 +592,6 @@ export const useNutritionStore = defineStore('nutrition', () => {
 
   /** Days this week (Mon → today, since the start date) with a nutrition record. */
   const weekConsistency = computed(() => {
-    const target = goal.value.proteinTargetG
     const dates = weekDates(parseISODate(todayISO.value)).filter((d) => d <= todayISO.value && d >= preferences.challenge.startDate)
     let tracked = 0
     let requiredMeals = 0
@@ -604,8 +603,8 @@ export const useNutritionStore = defineStore('nutrition', () => {
         tracked += 1
         requiredMeals += summary.requiredMeals
         requiredDone += summary.requiredDone
-        // "Hit" = at least 90% of the protein target from logged food.
-        if (summary.consumed.proteinG >= target * 0.9) proteinDays += 1
+        // "Hit" = at least 90% of that day's protein target from logged food.
+        if (summary.consumed.proteinG >= preferences.goalsOn(date).goals.proteinTargetG * 0.9) proteinDays += 1
       }
       return { date, summary }
     })
