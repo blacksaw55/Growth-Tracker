@@ -13,6 +13,13 @@ const loadCloud = () =>
     ([engine, mappers, rows, transport]) => ({ ...engine, ...mappers, ...rows, ...transport }),
   )
 
+/**
+ * With a copy on this device, opening the app waits at most this long for the
+ * server in total: a good connection shows today's changes at once, a slow one
+ * doesn't keep the tracker closed.
+ */
+const START_BUDGET_MS = 300
+
 export type OverallSyncStatus = 'preview' | 'synced' | 'saving' | 'pending' | 'offline' | 'error'
 
 /** A clear message when an account's data can't be loaded the first time on this device. */
@@ -56,6 +63,10 @@ export const useSyncStore = defineStore('sync', () => {
   const mode = ref<'preview' | 'account'>('preview')
   /** True until the account's first-time choice (import / fresh) is made: nothing may sync before that. */
   const setupPending = ref(false)
+  /** Nothing is sent or read before this settles (the account check that runs after opening this device's copy). */
+  let accountChecked: Promise<unknown> = Promise.resolve()
+  /** When the stores stop waiting for the server at start-up. One budget for all of them, not one each. */
+  let startBy: number | null = null
   /** Set when an account's data couldn't be loaded on this device: no page may show defaults instead. */
   const loadError = ref<string | null>(null)
   const userId = ref<string | null>(null)
@@ -157,12 +168,20 @@ export const useSyncStore = defineStore('sync', () => {
     })
   }
 
+  /** Lets the stores open this device's copy now, while syncing waits for the account check. */
+  function syncAfter(check: Promise<unknown>): void {
+    accountChecked = check
+    setupPending.value = false
+  }
+
   /** Switches to the account: called once at start-up, before any store loads. */
   function activate(uid: string, supabase: AppSupabaseClient, customTransport?: SyncTransport): void {
     mode.value = 'account'
     userId.value = uid
     // Nothing syncs until the account's state is confirmed (see auth.checkSetup).
     setupPending.value = true
+    accountChecked = Promise.resolve()
+    startBy = null
     client = supabase
     transport = customTransport ?? null
     void subscribeRealtime(uid)
@@ -200,11 +219,17 @@ export const useSyncStore = defineStore('sync', () => {
     }
     const { createCloudSync, MAPPERS, mapperContext, createSupabaseTransport } = await loadCloud()
     transport ??= createSupabaseTransport(client)
+    const server = transport
+    startBy ??= Date.now() + START_BUDGET_MS
     const engine = createCloudSync<S>({
       store,
       mapper: MAPPERS[store] as never,
       ctx: mapperContext(userId.value),
-      transport,
+      transport: {
+        push: (changes) => accountChecked.then(() => server.push(changes)),
+        pull: (since, tables) => accountChecked.then(() => server.pull(since, tables)),
+      },
+      startWaitMs: Math.max(0, startBy - Date.now()),
       cache: localCache(userId.value, store),
       getState: options.getState,
       applyState: options.applyState,
@@ -260,5 +285,5 @@ export const useSyncStore = defineStore('sync', () => {
     window.removeEventListener('pagehide', savePendingAll)
   }
 
-  return { mode, online, setupPending, loadError, userId, statuses, overall, pendingChanges, lastError, lastSyncedAt, activate, connect, syncNow, flushAll, savePendingAll, deactivate }
+  return { mode, online, setupPending, loadError, userId, statuses, overall, pendingChanges, lastError, lastSyncedAt, activate, syncAfter, connect, syncNow, flushAll, savePendingAll, deactivate }
 })

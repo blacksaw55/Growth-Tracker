@@ -59,6 +59,8 @@ export interface CloudCache {
 }
 
 export interface CloudSyncOptions<S> {
+  /** With a copy on this device, `start` waits at most this long for the server; syncing continues in the background. */
+  startWaitMs?: number
   store: string
   mapper: StoreMapper<S>
   ctx: MapperContext
@@ -82,8 +84,6 @@ const PULL_OVERLAP_MS = 2 * 60 * 1000
 const MAX_BATCH = 500
 const MAX_CONFLICT_ROUNDS = 5
 const RETRY_DELAYS_MS = [2000, 5000, 15000, 30000, 60000]
-/** With a copy on this device, start-up waits at most this long for the server; syncing continues in the background. */
-const START_WAIT_MS = 3000
 
 const isDead = (row: Row | undefined | null): boolean => !row || (row.deleted_at !== null && row.deleted_at !== undefined)
 
@@ -498,7 +498,7 @@ export function createCloudSync<S>(options: CloudSyncOptions<S>) {
         if (cached) {
           // Confirmed rows + this device's own unconfirmed changes (never the stale local copy).
           options.applyState(rebuildFromCache(cache.loadPending() ?? (hasLocalCopy ? null : [])))
-          const timer = setTimeout(usable, START_WAIT_MS)
+          const timer = setTimeout(usable, options.startWaitMs ?? 0)
           ;(timer as unknown as { unref?: () => void }).unref?.()
         }
         try {

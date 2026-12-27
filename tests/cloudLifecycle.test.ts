@@ -180,6 +180,43 @@ describe('refresh after refresh on two devices (audit reproduction)', () => {
     }
   })
 
+  it('a slow server doesn’t keep the tracker closed: this device’s copy opens, and syncs later', async () => {
+    const a = await open('A')
+    const before = weights(a)
+    await settle(a.sync)
+    await a.sync.deactivate()
+    devices.A = new Map(h.memory)
+    current = null
+    let answer!: () => void
+    const checked = new Promise<void>((resolve) => (answer = resolve))
+    const conn = pg.transportFor(USER)
+    let requests = 0
+    const counted = { push: (c: never) => (requests++, conn.transport.push(c)), pull: (s: never, t: never) => (requests++, conn.transport.pull(s, t)) }
+    let sync!: ReturnType<typeof useSyncStore>
+    let opened = false
+    const t0 = Date.now()
+    const booting = h.boot(() => {
+      sync = useSyncStore()
+      sync.activate(USER, fakeClient, counted as never)
+      sync.syncAfter(checked)
+    }).then((stores) => ((opened = true), stores))
+    for (let i = 0; i < 100 && !opened; i++) {
+      mock.timers.tick(10)
+      for (let j = 0; j < 10; j++) await flush()
+    }
+    assert.ok(opened, 'opens without any answer from the server')
+    assert.ok(Date.now() - t0 <= 500, `one short wait for all stores together, not one each (${Date.now() - t0} ms)`)
+    const stores = await booting
+    assert.deepEqual(weights({ ...stores, sync, network: conn.network } as never), before)
+    assert.equal(requests, 0, 'nothing is read or sent before the account check')
+    assert.notEqual(sync.overall, 'synced', 'and it doesn’t claim to be synced')
+    answer()
+    current = { name: 'A', sync }
+    await settle(sync)
+    assert.equal(sync.overall, 'synced')
+    assert.ok(requests > 0)
+  })
+
   it('export (audit reproduction): includes records synced from the other device, matches the app and the database, for every store', async () => {
     const a = await open('A')
     const exported = collectTrackerData({ preferences: a.preferences, learning: a.learning, dashboard: a.dashboard, fitness: a.fitness, nutrition: a.nutrition, weight: a.weight, journey: a.journey })

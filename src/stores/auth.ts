@@ -21,6 +21,9 @@ export const PASSWORD_MIN = 8
 /** How long start-up waits for the server when this account already has a copy on this device. */
 const KNOWN_ACCOUNT_WAIT_MS = 3500
 
+/** This tab must check the account before opening it (the check after opening found that it isn't set up any more). */
+const CHECK_FIRST_KEY = `${KEY_PREFIX}check-first`
+
 /** Plain-language messages for Supabase Auth errors. */
 export function friendlyAuthError(error: AuthError | Error | { message?: string } | null | undefined): string {
   const message = (error?.message ?? '').toLowerCase()
@@ -120,7 +123,10 @@ export const useAuthStore = defineStore('auth', () => {
         restoring.catch(() => undefined)
         // An expired session can't be refreshed offline (supabase-js would keep trying for ~30 s).
         const offlineNow = typeof navigator !== 'undefined' && navigator.onLine === false
-        const restored = saved ? await within(restoring, offlineNow && saved.expired ? 0 : KNOWN_ACCOUNT_WAIT_MS, null) : await restoring
+        // Nor is it worth waiting for online when this account has its copy here: it is renewed while the
+        // tracker is open. Sign-in links are the exception, they may belong to another account.
+        const openNow = !!saved?.expired && (offlineNow || (wasReadyHere(saved.user.id) && !window.location.pathname.startsWith('/auth/')))
+        const restored = saved ? await within(restoring, openNow ? 0 : KNOWN_ACCOUNT_WAIT_MS, null) : await restoring
         session.value = restored?.data.session ?? null
         // Still saved, just not refreshed: the same account, from this device's copy only.
         const localUser = session.value ? null : (savedUser()?.user ?? null)
@@ -189,6 +195,33 @@ export const useAuthStore = defineStore('auth', () => {
     const uid = user.value.id
     const known = wasReadyHere(uid)
     const checking = decideSetup(createSupabaseTransport(client), { previewDataOnDevice, decided })
+    let checkFirst = previewDataOnDevice && !decided
+    try {
+      checkFirst ||= sessionStorage.getItem(CHECK_FIRST_KEY) !== null
+      sessionStorage.removeItem(CHECK_FIRST_KEY)
+    } catch {
+      // ignore
+    }
+    if (known && !checkFirst) {
+      // Its copy is on this device: open it now. Syncing waits for the check (as long as opening used to).
+      needsSetup.value = null
+      setupError.value = null
+      const checked = checking.then((decision) => {
+        if (decision.kind === 'needs-setup') {
+          // Set up again elsewhere: send nothing, and start over with the check first.
+          try {
+            sessionStorage.setItem(CHECK_FIRST_KEY, '1')
+          } catch {
+            // ignore
+          }
+          reloadAs(null, '/')
+          return new Promise<void>(() => undefined)
+        }
+        if (decision.kind === 'unknown' && decision.reason !== 'error') unverified.value = true
+      })
+      sync.syncAfter(within(checked, KNOWN_ACCOUNT_WAIT_MS, undefined))
+      return
+    }
     const decision: SetupDecision = known
       ? await within(checking, KNOWN_ACCOUNT_WAIT_MS, { kind: 'unknown', reason: 'offline', message: '' } as const)
       : await checking
