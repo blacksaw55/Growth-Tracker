@@ -15,6 +15,8 @@ A personal productivity app for a **120-day career and fitness journey**: daily 
 
 ---
 
+**Guides:** [Deployment](DEPLOYMENT.md) · [Backup and recovery](BACKUP_AND_RECOVERY.md) · [Production checklist](PRODUCTION_CHECKLIST.md) · [Changelog](CHANGELOG.md)
+
 ## Tech stack
 
 | Area | Choice |
@@ -36,13 +38,10 @@ No dependencies were added in Stage 2 or Stage 3.
 
 ## Getting started
 
-Requirements: **Node.js 22.12 or newer** and npm (`engines` in `package.json`).
-
-- Vite 8 needs 20.19+ or 22.12+, but the tests run the TypeScript sources directly with Node's type stripping, which Node 20 doesn't have. So 22.12+ is the single requirement for `npm run dev`, `npm run build` and `npm test`.
-- `npm test` checks the version first and stops with a clear message on older Node (verified on 20.20.2). Tested on 22.23.2.
+Requirements: **Node.js 24** and npm (`.nvmrc`, and `engines` in `package.json`; Vercel and GitHub use the same version). `npm test` stops with a clear message on Node versions that can't run the tests.
 
 ```bash
-npm install        # install dependencies
+npm ci             # install exactly what package-lock.json lists
 npm run dev        # dev server → http://localhost:5173
 npm run build      # type-check (vue-tsc) + production build → dist/
 npm run preview    # serve the production build locally
@@ -50,7 +49,7 @@ npm test           # automated tests (calculations, scheduling, stores, sync aga
 npm run test:live  # optional: live checks against your Supabase dev project (see Testing)
 ```
 
-The app uses HTML5 history routing (`/learning`, `/settings` …). When you deploy, configure the host to serve `index.html` for unknown paths (SPA fallback).
+The app uses HTML5 history routing (`/learning`, `/settings` …). On Vercel, `vercel.json` handles this; see [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ---
 
@@ -292,7 +291,7 @@ Signing in, out or switching accounts reloads the app into that account's own st
 3. **Apply the migrations** (all of them, in file-name order) — either:
    - CLI: `npx supabase login` (opens your browser), `npx supabase link --project-ref <ref>` (asks for the database password in *your* terminal), `npx supabase db push --dry-run` to preview, then `npx supabase db push`; or
    - Dashboard: *SQL Editor* → run each file in `supabase/migrations/` in file-name order.
-4. **Auth → URL Configuration:** *Site URL* `http://localhost:5173`; *Redirect URLs* add `http://localhost:5173/auth/callback` and `http://localhost:5173/auth/reset` (plus `http://localhost:4173/...` if you use `npm run preview`, and your real domain later).
+4. **Auth → URL Configuration:** *Site URL* `http://localhost:5173`; *Redirect URLs* add `http://localhost:5173/auth/callback` and `http://localhost:5173/auth/reset` (plus `http://localhost:4173/...` if you use `npm run preview`). For the live site, see [DEPLOYMENT.md](DEPLOYMENT.md).
 5. **Auth → Providers → Email:** enabled. Keep *Confirm email* on (recommended). The built-in email sender is rate-limited (a few emails per hour) — fine for testing; use custom SMTP for real use.
 6. **Realtime:** migration 0010 adds every synced table to the `supabase_realtime` publication. Check *Database → Publications → supabase_realtime* lists them (35 tables with every migration applied). `npm run test:live` then verifies a change on one client reaches another.
 7. **Two test accounts** (never your real one): *Authentication → Users → Add user → Create new user*, tick **Auto Confirm User**, twice (e.g. `growth-test-a@…` and `growth-test-b@…` — any addresses you control or invent; they only need to be unique). Put them in a new git-ignored file `.env.test.local`:
@@ -538,7 +537,7 @@ See *Accounts and cloud sync › Supabase setup* above (CLI `db push` or the SQL
 
 ## Roadmap
 
-Stage 5 (installable app, offline, analytics) is described below in [Stage 5](#stage-5-installable-app-offline-use-and-progress). Stage 6 hasn't started.
+Stage 5 (installable app, offline, analytics) is described below in [Stage 5](#stage-5-installable-app-offline-use-and-progress). Stage 6 (production readiness) is described [at the end](#stage-6-production).
 
 ### Known limitations (Stage 4)
 - Live checks (`npm run test:live`) need your development project; until then they're listed as skipped. Browser-only flows (Google sign-in, clicking the email links) are verified by hand — see the checklist in the Stage 4.1 report.
@@ -680,3 +679,12 @@ Day, week, month, milestone, custom dates or the entire challenge, compared with
 - **Goal dates:** each target counts only while it applied. Progress that already meets a new target is credited on the day that target began. A target reached earlier stays in Achievements after you raise it. Ranges and averages are judged on the deadline by the target that applied that day. The weight target from Settings follows the same rules, and nothing is credited before the first recorded target. A report about an earlier period shows the targets of that period. Dates are worked out from your records; no record is changed.
 - **Study goal:** reached only at or above the goal; 1 to 14 minutes short is "almost", with the minutes; 15 or more shows what was missing. A period that includes today is never called missed.
 - **Tests:** `tests/stage53.test.ts` reads the text back from finished PDF files for all 16 combinations of private parts.
+
+## Stage 6: production
+The app is live at https://growth-tracker-rho.vercel.app; pushing to `main` publishes it. Set-up, undoing a release and troubleshooting are in [DEPLOYMENT.md](DEPLOYMENT.md).
+
+- **Opening (0.5.4):** with a copy on the device, the app opens it after at most 0.3 s and checks the account in the background. The first sign-in on a device still downloads everything.
+- **Headers and addresses:** `vercel.json`, checked by `tests/deployment.test.ts`.
+- **CI:** `.github/workflows/ci.yml` runs `npm ci`, `npm test` and `npm run build` on Node 24. It has no keys and never runs the live tests.
+- **One database:** the live site and `npm run test:live` use the same Supabase project. The live tests refuse accounts that hold data, but a separate project for tests would be safer.
+- **Logging:** the app sends nothing to any monitoring service, and its two console messages are about storage only. To watch for problems without sharing personal data, use the Supabase and Vercel logs. If you add an error service later, send only the error name, version and page; never records, notes, addresses with codes, or photo links.

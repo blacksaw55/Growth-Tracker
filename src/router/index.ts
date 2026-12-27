@@ -11,6 +11,10 @@ declare module 'vue-router' {
   }
 }
 
+/** Chrome and Edge, Firefox, Safari. */
+export const isMissingPageFile = (error: unknown): boolean =>
+  error instanceof Error && /dynamically imported module|importing a module script failed|unable to preload css/i.test(error.message)
+
 const APP_NAME = 'My Growth Tracker'
 
 const routes: RouteRecordRaw[] = [
@@ -45,6 +49,20 @@ router.beforeEach(async (to) => {
   }
   if (to.name === 'welcome' && auth.mode !== 'account') return { name: 'login' }
   return true
+})
+
+// A page's file can be gone after a new version was published (only before the app is stored for
+// offline use). Load the new version at the page you asked for, once; closing the page saves everything.
+const RELOAD_KEY = 'my-growth-tracker:page-reload'
+router.onError((error: unknown, to) => {
+  if (!isMissingPageFile(error) || !navigator.onLine) return
+  try {
+    if (Date.now() - Number(sessionStorage.getItem(RELOAD_KEY) ?? 0) < 30_000) return
+    sessionStorage.setItem(RELOAD_KEY, String(Date.now()))
+  } catch {
+    return
+  }
+  window.location.assign(to.fullPath)
 })
 
 router.afterEach((to) => {

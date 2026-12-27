@@ -149,7 +149,8 @@ export function buildReport(records: JourneyContext, o: ReportOptions): Report {
   }[o.kind]
   const notes: string[] = []
   if (o.range.from < startDate) notes.push(`Days before the challenge started (${fullDate(startDate)}) are left out.`)
-  if (o.range.to > end && source.today < o.range.to) notes.push(`This period isn’t finished: it covers ${plural(days.length, 'day')} so far.`)
+  const unfinished = o.range.to > end && source.today < o.range.to
+  if (unfinished) notes.push(`This period isn’t finished: it runs to ${fullDate(o.range.to)} and covers ${plural(days.length, 'day')} so far.`)
   else if (days.some((d) => d.isToday)) notes.push('Today is still in progress and counts only for what is already done.')
   const empty = now.days - now.recordedDays
   if (empty > 0) notes.push(`${plural(empty, 'day')} of ${now.days} ${empty === 1 ? 'has' : 'have'} no records. They are shown as missing, not as zero.`)
@@ -162,7 +163,7 @@ export function buildReport(records: JourneyContext, o: ReportOptions): Report {
   }
   const report = (): Report => ({
     kind: o.kind, title, notes, sections, name: o.name?.trim() || null, fileName: reportFileName(o, totalDays),
-    period: o.range.from === o.range.to ? fullDate(o.range.from) : `${fullDate(o.range.from)} – ${fullDate(o.range.to)}`,
+    period: days.length ? `${shown.from === shown.to ? fullDate(shown.from) : `${fullDate(shown.from)} – ${fullDate(shown.to)}`}${unfinished ? ' (so far)' : ''}` : `${fullDate(o.range.from)} – ${fullDate(o.range.to)}`,
     challenge: days.length ? `Day ${dayNumber(shown.from)}${shown.from === shown.to ? '' : `–${dayNumber(shown.to)}`} of ${totalDays}` : `${totalDays}-day challenge`,
   })
   if (!days.length) {

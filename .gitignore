@@ -28,3 +28,22 @@ dist-ssr
 .env.*
 !.env.example
 !.env.test.example
+
+# Deployment and Supabase command-line files
+.vercel
+supabase/.temp
+supabase/.branches
+
+# Personal exports, backups and audit files: never in Git
+/audit*.png
+/audit*.pdf
+/*.pdf
+/*.zip
+/*backup*.json
+/My-Growth-Tracker-*
+test-results
+playwright-report
+coverage
+
+# This computer's own Claude Code settings
+.claude/

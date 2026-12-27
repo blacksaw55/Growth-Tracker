@@ -5,7 +5,7 @@ export const chartTheme = {
   success: '#4cc38a',
   muted: '#71717a',
   grid: '#1f1f25',
-  tick: '#71717a',
+  tick: '#8a8a94',
   tooltipBg: '#16161a',
   tooltipBorder: '#2f2f37',
   tooltipTitle: '#ededef',

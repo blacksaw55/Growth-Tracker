@@ -23,7 +23,7 @@ const link = (s: InsightSection) => (s === 'goals' ? { path: '/progress', query:
         <component :is="icon[i.tone]" class="mt-0.5 size-4 shrink-0" :class="tone[i.tone]" :aria-label="word[i.tone]" role="img" />
         <div class="min-w-0">
           <p class="text-sm text-ink">{{ i.text }}</p>
-          <p class="mt-0.5 text-xs text-ink-faint">{{ i.basis }} <RouterLink v-if="!only && i.section !== 'overview'" :to="link(i.section)" class="whitespace-nowrap text-accent hover:underline">See {{ i.section }}</RouterLink></p>
+          <p class="mt-0.5 text-xs text-ink-faint">{{ i.basis }} <RouterLink v-if="!only && i.section !== 'overview'" :to="link(i.section)" class="whitespace-nowrap underline underline-offset-2 text-accent hover:underline">See {{ i.section }}</RouterLink></p>
         </div>
       </li>
     </ul>

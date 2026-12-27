@@ -87,6 +87,8 @@ onMounted(async () => {
   const ChartJs = await loadChart()
   if (unmounted || !canvas.value) return
   chart = new ChartJs(canvas.value, buildConfig(window.matchMedia('(prefers-reduced-motion: reduce)').matches))
+  // Measure once more after the first frame: a phone turned while the chart was being made keeps the old width otherwise.
+  requestAnimationFrame(() => chart?.resize())
 })
 
 watch(
@@ -109,6 +111,6 @@ onBeforeUnmount(() => {
 
 <template>
   <figure class="relative w-full">
-    <canvas ref="canvas" role="img" :aria-label="summary" />
+    <canvas ref="canvas" class="max-w-full" role="img" :aria-label="summary" />
   </figure>
 </template>

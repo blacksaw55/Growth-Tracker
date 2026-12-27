@@ -24,7 +24,7 @@ withDefaults(
     class="group flex flex-col rounded-xl border border-line bg-surface p-4 transition-colors duration-200 hover:border-line-strong hover:bg-surface-2/60 sm:p-5"
   >
     <div class="flex items-center justify-between gap-3">
-      <h3 class="text-xs font-medium text-ink-muted">{{ label }}</h3>
+      <h2 class="text-xs font-medium text-ink-muted">{{ label }}</h2>
       <span
         class="flex size-7 items-center justify-center rounded-md border border-line bg-surface-2 text-ink-faint transition-colors group-hover:text-ink-muted"
       >
