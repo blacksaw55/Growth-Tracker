@@ -1,7 +1,7 @@
 /** Analytics over a realistic 120-day challenge, checked against totals counted separately from the raw records. */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { bestWeek, buildDays, calendar, calendarDay, challengeRange, monthEnd, monthlyBuckets, observations, overdueTopics, resolveRange, streaks, summarizePeriod, weeklyBuckets, type AnalyticsSource, type DayRecord } from '@/services/analytics'
+import { bestWeek, buildDays, calendar, calendarDay, challengeRange, monthEnd, monthlyBuckets, observations, overdueTopics, resolveRange, streaks, summarizePeriod, weeklyBuckets, weightReport, type AnalyticsSource, type DayRecord } from '@/services/analytics'
 import { goalsOn, recordGoals } from '@/services/goals'
 import type { WorkoutSession } from '@/types/fitness'
 import type { LearningTopic, StudySession } from '@/types/learning'
@@ -177,5 +177,48 @@ describe('report sentences', () => {
     assert.ok(text.some((t) => /^You reached your water target on \d of 7 days\.$/.test(t)))
     const empty = challenge('2026-11-08', { studySessions: [], workouts: [], nutritionDay: () => null, hasChecklist: () => false, recoveryDone: () => false, plannedStudyMinutes: () => 0, fitnessPlan: () => ({ kind: 'rest', templateId: null, title: 'Rest' }) })
     assert.deepEqual(observations(summarizePeriod(empty, buildDays(empty), challengeRange(empty)), null, ''), [])
+  })
+})
+
+describe('weight against the target of the time', () => {
+  const entry = (date: string, weightKg: number) => ({ id: date, date, weightKg, note: '', createdAt: '', updatedAt: '' })
+  const weights = [entry('2026-11-01', 70.6), entry('2026-11-04', 71), entry('2026-11-20', 72), entry('2026-12-01', 73), entry('2026-12-10', 73.4), entry('2026-12-21', 74)]
+  /** 75 kg from 2 Nov, 80 kg from 5 Dec. Nothing was recorded before 2 Nov. */
+  const before = recordGoals({}, goals, '2026-11-02')
+  const after = recordGoals(before, { ...goals, targetWeightKg: 80 }, '2026-12-05')
+  const source = (history = after, today = '2026-12-21') => ({ today, weights, goalsOn: (d: string) => goalsOn(history, d, goals) })
+  const nov = { from: '2026-11-02', to: '2026-11-30' }
+  const dec = { from: '2026-12-01', to: '2026-12-31' }
+
+  it('changing the target from 75 to 80 kg leaves earlier weigh-ins at 75 kg', () => {
+    const all = weightReport(source(), { from: '2026-10-25', to: '2026-12-21' })
+    assert.deepEqual(all.points.map((p) => [p.date, p.targetKg]), [['2026-11-01', null], ['2026-11-04', 75], ['2026-11-20', 75], ['2026-12-01', 75], ['2026-12-10', 80], ['2026-12-21', 80]])
+    assert.deepEqual(all.targetChanges, [{ date: '2026-12-05', fromKg: 75, toKg: 80 }])
+    assert.equal(all.goalsKnownFrom, '2026-11-02', 'the earlier target is reported as unknown, not guessed')
+    assert.deepEqual(weightReport(source(), nov), weightReport(source(before), nov), 'the November report is identical before and after the change')
+  })
+  it('each period has its own change, averages and progress', () => {
+    const a = weightReport(source(), nov)
+    const b = weightReport(source(), dec)
+    assert.deepEqual([a.changeKg, a.averageKg, a.endGoals?.targetKg, a.progress?.percent], [1, 71.5, 75, 25], '72 kg on the way from 71 to 75')
+    assert.deepEqual([b.changeKg, b.averageKg, b.endGoals?.targetKg, b.progress?.percent], [1, 73.47, 80, 33], '74 kg on the way from 71 to 80')
+    assert.deepEqual(a.weeks.map((w) => [w.start, w.averageKg, w.entries, w.partial]), [['2026-11-02', 71, 1, false], ['2026-11-16', 72, 1, false]])
+    assert.deepEqual(b.weeks.map((w) => [w.start, w.partial]), [['2026-11-30', true], ['2026-12-07', false], ['2026-12-21', true]], 'weeks cut off by the period or still running are marked')
+    assert.deepEqual([b.months.length, b.months[0]?.averageKg, b.months[0]?.partial, b.end], [1, 73.47, true, '2026-12-21'])
+  })
+  it('a changed start weight applies from its date too', () => {
+    const h = recordGoals(before, { ...goals, startWeightKg: 72 }, '2026-12-05')
+    assert.deepEqual(weightReport(source(h), { from: nov.from, to: dec.to }).points.map((p) => p.startKg), [71, 71, 71, 72, 72])
+  })
+  it('gives no percentage it can’t stand behind', () => {
+    assert.equal(weightReport(source(), { from: '2026-10-25', to: '2026-11-01' }).progress, null, 'target never recorded')
+    assert.equal(weightReport(source(), { from: '2026-11-21', to: '2026-11-25' }).progress, null, 'no weigh-ins')
+    assert.equal(weightReport(source(recordGoals({}, { ...goals, targetWeightKg: 71 }, '2026-11-02')), nov).progress, null, 'start equals target')
+    const away = weightReport({ ...source(), weights: [entry('2026-11-04', 70)] }, nov)
+    assert.deepEqual([away.movedAway, away.progress?.percent, away.changeKg], [true, 0, null])
+  })
+  it('one target entered long after the weigh-ins is not applied backwards', () => {
+    const late = weightReport(source(recordGoals({}, goals, '2026-12-21')), { from: '2026-11-02', to: '2026-12-21' })
+    assert.deepEqual(late.points.map((p) => p.targetKg), [null, null, null, null, 75])
   })
 })

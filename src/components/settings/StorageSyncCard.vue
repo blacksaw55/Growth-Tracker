@@ -4,7 +4,7 @@ import { computed, onMounted, ref } from 'vue'
 import AppButton from '@/components/common/AppButton.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
 import { useDataExport } from '@/composables/useDataExport'
-import { deviceStorage, migrationState, rawBackup } from '@/services/persistence'
+import { deviceStorage, migrationState, rawBackup, storageNamespace } from '@/services/persistence'
 import { useAuthStore } from '@/stores/auth'
 import { usePwaStore } from '@/stores/pwa'
 import { useSyncStore } from '@/stores/sync'
@@ -48,7 +48,10 @@ async function protect(): Promise<void> {
 }
 async function downloadRaw(): Promise<void> {
   const { downloadFile } = await import('@/services/cloud/accountSetup')
-  downloadFile({ name: `growth-tracker-device-backup-${new Date().toISOString().slice(0, 10)}.json`, contents: await rawBackup() })
+  // A change that can't be saved right now is shown elsewhere; back up what is stored.
+  await deviceStorage().settled().catch(() => undefined)
+  const scope = storageNamespace()
+  downloadFile({ name: `growth-tracker-${scope ? 'account' : 'preview'}-raw-backup-${new Date().toISOString().slice(0, 10)}.json`, contents: await rawBackup(scope) })
 }
 </script>
 
@@ -61,13 +64,13 @@ async function downloadRaw(): Promise<void> {
       <AppButton v-if="account" :disabled="!sync.online" @click="sync.syncNow()"><RefreshCw /> Sync now</AppButton>
       <AppButton v-if="pwa.updateAvailable" variant="primary" :disabled="pwa.updating" @click="pwa.update()">Update now</AppButton>
       <AppButton :disabled="exporting" @click="exportData"><Download /> {{ exporting ? 'Preparing…' : 'Export backup (JSON)' }}</AppButton>
-      <AppButton @click="downloadRaw"><Archive /> Full device backup</AppButton>
+      <AppButton @click="downloadRaw"><Archive /> {{ account ? 'Raw account backup' : 'Raw Preview backup' }}</AppButton>
       <AppButton v-if="persisted === false" @click="protect"><ShieldCheck /> Protect from clean-up</AppButton>
     </div>
     <p v-if="exportError" class="mt-2 text-xs text-red-300" role="alert">{{ exportError }}</p>
     <p v-if="note" class="mt-2 text-xs text-ink-muted" role="status">{{ note }}</p>
     <p class="mt-3 text-[11px] text-ink-faint">
-      “Full device backup” holds everything stored on this device, for every account used here, so keep it private. It never includes passwords or sign-in tokens.
+      The raw backup holds everything {{ account ? 'this account has' : 'Preview mode has' }} stored on this device, including unsent changes. Other accounts’ data, passwords and sign-in tokens are never included.
       <template v-if="moved?.records">Your earlier browser data was moved here on {{ when(moved.at) }} and checked; the original copy was kept.</template>
       Clearing this site’s data in your browser removes changes that haven’t synced yet, so export a backup first.
     </p>

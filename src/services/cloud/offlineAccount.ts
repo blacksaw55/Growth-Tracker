@@ -24,6 +24,12 @@ export function savedUser(): { user: User; expired: boolean } | null {
   }
 }
 
+/** Whose data the recovery screen may export: the account still signed in on this device, otherwise Preview. */
+export function recoveryOwner(): string {
+  const saved = savedUser()
+  return saved ? accountNamespace(saved.user.id) : ''
+}
+
 const readyKey = (userId: string) => `${KEY_PREFIX}${accountNamespace(userId)}account-state`
 
 /** This account finished its set-up on this device (confirmed by the server at least once). */

@@ -163,7 +163,7 @@ interface DirtyEntry {
   guarded: boolean
   waiters: Waiter[]
 }
-interface JournalEntry {
+export interface JournalEntry {
   value: string | null
   /** Counter of the record this change was based on. */
   base: number

@@ -13,7 +13,10 @@ import { formatDayMonth, parseISODate } from '@/utils/date'
 
 /** Daily weigh-ins (dots) with the weekly average (line) and the target. Only real entries are drawn. */
 const { entries, weekly } = storeToRefs(useWeightStore())
-const { goals } = storeToRefs(usePreferencesStore())
+const preferences = usePreferencesStore()
+const { goals } = storeToRefs(preferences)
+/** The target that applied on each weigh-in day (null = never recorded). */
+const targets = computed(() => entries.value.map((e) => { const g = preferences.goalsOn(e.date); return g.known ? g.goals.targetWeightKg : null }))
 
 const labels = computed(() => entries.value.map((e) => formatDayMonth(parseISODate(e.date))))
 const series = computed<LineSeries[]>(() => {
@@ -21,11 +24,11 @@ const series = computed<LineSeries[]>(() => {
   return [
     { label: 'Weigh-in', data: entries.value.map((e) => e.weightKg), color: chartTheme.accentMuted },
     { label: 'Weekly average', data: entries.value.map((e) => weekAvg.get(weekStartOf(e.date)) ?? null), color: chartTheme.accent, points: false },
-    { label: 'Target', data: entries.value.map(() => goals.value.targetWeightKg), color: chartTheme.success, dashed: true, points: false },
+    { label: 'Target that day', data: targets.value, color: chartTheme.success, dashed: true, stepped: true },
   ]
 })
 const summary = computed(
-  () => `Weight chart with ${entries.value.length} weigh-ins. Latest ${entries.value.at(-1)?.weightKg ?? '—'} kg, target ${goals.value.targetWeightKg} kg.`,
+  () => `Weight chart with ${entries.value.length} weigh-ins. Latest ${entries.value.at(-1)?.weightKg ?? '—'} kg, current target ${goals.value.targetWeightKg} kg.`,
 )
 </script>
 
@@ -36,7 +39,8 @@ const summary = computed(
     <p class="mt-2 flex flex-wrap gap-x-4 text-[11px] text-ink-faint">
       <span><span class="mr-1 inline-block size-2 rounded-full bg-accent/40" />Weigh-ins</span>
       <span><span class="mr-1 inline-block h-0.5 w-3 bg-accent align-middle" />Weekly average</span>
-      <span><span class="mr-1 inline-block h-0.5 w-3 border-t border-dashed border-success align-middle" />Target</span>
+      <span><span class="mr-1 inline-block h-0.5 w-3 border-t border-dashed border-success align-middle" />Target that day</span>
+      <span v-if="targets.includes(null)">Earlier targets weren’t recorded, so the line starts later.</span>
     </p>
   </div>
 </template>

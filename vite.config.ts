@@ -29,6 +29,8 @@ export default defineConfig(({ mode }) => {
         filename: 'sw.ts',
         injectRegister: null, // src/stores/pwa.ts registers it
         injectManifest: {
+          // One classic script. (The default 'es' build uses an option Vite 8 has deprecated.)
+          rollupFormat: 'iife',
           // Every route, guide, drill and Chart.js chunk, so pages never opened before work offline too.
           globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
         },

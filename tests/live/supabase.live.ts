@@ -346,7 +346,7 @@ describe('LIVE Supabase (development project)', () => {
     const transportB = createSupabaseTransport(clientB)
     const empty = { templates: [], schedule: [], sessions: [], dayPlans: {}, recoveryDone: [] }
     const base = {
-      preferences: { profileName: 'Live test', challengeStartDate: '2001-01-01', challengeLengthDays: 120, startWeightKg: 71, targetWeightKg: 75, calorieTarget: null, proteinTargetG: 120, timeZone: 'Asia/Kolkata', weeklyGoalMinutes: 600, weeklyTopicGoal: 4, eggsEnabled: false, excludedFoodIds: [], groceryIncludeOptional: true, waterTargetMl: 3000 },
+      preferences: { profileName: 'Live test', challengeStartDate: '2001-01-01', challengeLengthDays: 120, startWeightKg: 71, targetWeightKg: 75, calorieTarget: null, proteinTargetG: 120, timeZone: 'Asia/Kolkata', weeklyGoalMinutes: 600, weeklyTopicGoal: 4, eggsEnabled: false, excludedFoodIds: [], groceryIncludeOptional: true, waterTargetMl: 3000, goalHistory: { '2001-01-01': { proteinTargetG: 120, calorieTarget: null, waterTargetMl: 3000, weeklyGoalMinutes: 600, weeklyTopicGoal: 4, startWeightKg: 71, targetWeightKg: 75, challengeStartDate: '2001-01-01', challengeLengthDays: 120 } } },
       learning: { topics: [], sessions: [], schedule: [], timer: { status: 'idle', topicId: null, startedAt: null, runningSince: null, accumulatedMs: 0 }, dailyPlans: {}, skippedDates: [], deferrals: {}, scheduleHistory: {} },
       'daily-log': {},
       fitness: empty,
@@ -361,6 +361,8 @@ describe('LIVE Supabase (development project)', () => {
     const { data } = await clientB.from('weight_history').select('client_id, notes').eq('measured_on', '2001-03-01').is('deleted_at', null)
     assert.equal((data ?? []).length, 1)
     assert.match(String(data?.[0]?.notes), /70\.4 kg/)
+    const { data: goals } = await clientB.from('goal_versions').select('client_id, protein_target_g').is('deleted_at', null)
+    assert.deepEqual(goals, [{ client_id: '2001-01-01', protein_target_g: 120 }], 'goal history reaches the account once')
   })
 
   after(async () => {

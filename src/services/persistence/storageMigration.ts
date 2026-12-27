@@ -28,6 +28,7 @@ import {
   useDeviceStorage,
   type DeviceStorage,
   type StoredRecord,
+  type JournalEntry,
 } from './deviceStorage'
 
 const STORES = 'preferences|learning|daily-log|fitness|nutrition|weight'
@@ -154,7 +155,7 @@ async function copy(db: IDBDatabase, source: Map<string, string>): Promise<boole
 async function verify(db: IDBDatabase, source: Map<string, string>): Promise<string | null> {
   const stored = new Map((await readRecords(db)).map((r) => [r.key, r.value]))
   if (stored.size !== source.size) return `expected ${source.size} records, found ${stored.size}`
-  for (const [key, value] of source) if (stored.get(key) !== value) return `“${key.slice(KEY_PREFIX.length)}” was not copied correctly`
+  for (const [key, value] of source) if (stored.get(key) !== value) return `“${key.slice(KEY_PREFIX.length + ownerOf(key).length)}” was not copied correctly`
   const before = JSON.stringify(countContents(source))
   if (JSON.stringify(countContents(new Map([...source.keys()].map((k) => [k, stored.get(k) as string])))) !== before) return 'the number of entries differs'
   return null
@@ -255,17 +256,42 @@ async function open(): Promise<DeviceStorage> {
   }
 }
 
-/** Everything still on this device in either place, for the "download a backup" button on the recovery screen. */
-export async function rawBackup(): Promise<string> {
-  const legacy = Object.fromEntries(collectLegacyRecords(window.localStorage))
-  const journals = Object.fromEntries(storageKeys(window.localStorage).filter((k) => k.startsWith(JOURNAL_PREFIX)).map((k) => [k, window.localStorage.getItem(k)]))
+/** Whose record this is: '' for Preview data, `u:<user id>:` for an account's. */
+export const ownerOf = (key: string): string => key.slice(KEY_PREFIX.length).match(/^u:[^:]*:/)?.[0] ?? ''
+
+/**
+ * Everything one owner has on this device, exactly as stored: IndexedDB, the
+ * old localStorage copy, and changes journaled while a page was closing.
+ *
+ * `owner` is '' for Preview or `accountNamespace(user id)`. Other owners'
+ * records are never included, not even their names: `leftOut` only counts
+ * journals too damaged to tell whose they are. Those stay on the device.
+ */
+export async function rawBackup(owner: string): Promise<string> {
+  const mine = (key: string) => key.startsWith(KEY_PREFIX) && ownerOf(key) === owner
+  const local = window.localStorage
+  const legacy = Object.fromEntries([...collectLegacyRecords(local)].filter(([key]) => mine(key)))
+  const journals: Record<string, JournalEntry>[] = []
+  let leftOut = 0
+  for (const key of storageKeys(local).filter((k) => k.startsWith(JOURNAL_PREFIX))) {
+    try {
+      const entries = Object.entries(JSON.parse(local.getItem(key) ?? '{}') as Record<string, JournalEntry>).filter(([k]) => mine(k))
+      if (entries.length) journals.push(Object.fromEntries(entries))
+    } catch {
+      leftOut++
+    }
+  }
   let records: StoredRecord[] = []
+  let databaseRead = true
   try {
     const db = await openDatabase()
-    records = await readRecords(db)
-    db.close()
+    try {
+      records = (await readRecords(db)).filter((r) => mine(r.key))
+    } finally {
+      db.close()
+    }
   } catch {
-    // Only the localStorage copy can be read.
+    databaseRead = false // Only the localStorage copy can be read.
   }
-  return JSON.stringify({ app: 'my-growth-tracker', format: 'raw', exportedAt: new Date().toISOString(), indexedDb: records, localStorage: legacy, journals }, null, 2)
+  return JSON.stringify({ app: 'my-growth-tracker', format: 'raw', scope: owner ? 'account' : 'preview', exportedAt: new Date().toISOString(), databaseRead, leftOut, indexedDb: records, localStorage: legacy, journals }, null, 2)
 }

@@ -17,7 +17,8 @@ import { summarizeDay, summarizeWater } from '@/services/nutrition'
 import type { DayFitnessPlan, WorkoutSession } from '@/types/fitness'
 import type { LearningTopic, StudySession } from '@/types/learning'
 import type { DayNutrition } from '@/types/nutrition'
-import type { WeightEntry } from '@/types/weight'
+import { average as averageKg, monthlyAverages, round1 as roundKg, sortEntries, weeklyAverages, weightProgress, type WeightProgress } from '@/services/weight'
+import type { PeriodAverage, WeightEntry } from '@/types/weight'
 import { addDaysISO, diffInDays, parseISODate, startOfWeek, toISODate, weekdayName, weekdayOf } from '@/utils/date'
 import { percent } from '@/utils/progress'
 
@@ -610,4 +611,73 @@ export function observations(current: PeriodSummary, previous: PeriodSummary | n
     if (Math.abs(diff) >= 5) add(diff > 0 ? 'good' : 'attention', `Your daily routine was ${Math.abs(diff)} points ${diff > 0 ? 'higher' : 'lower'} than ${previousLabel}.`)
   }
   return out
+}
+
+// ── Weight ──────────────────────────────────────────────────────────────────
+
+export interface WeightPoint {
+  date: string
+  weightKg: number
+  /** Goals of that day. Null when they were never recorded. */
+  targetKg: number | null
+  startKg: number | null
+}
+
+export interface WeightReport {
+  points: WeightPoint[]
+  /** First to last weigh-in of the period; null with fewer than two. */
+  changeKg: number | null
+  averageKg: number | null
+  /** Averages of this period's weigh-ins only. `partial`: the week or month reaches outside the period. */
+  weeks: (PeriodAverage & { partial: boolean })[]
+  months: (PeriodAverage & { partial: boolean })[]
+  /** Target changes inside the period. */
+  targetChanges: { date: string; fromKg: number; toKg: number }[]
+  /** The first day of the period with recorded goals. Null when there is none. */
+  goalsKnownFrom: string | null
+  /** Last day of the period so far, and the goals of that day (null = not recorded). */
+  end: string
+  endGoals: { startKg: number; targetKg: number } | null
+  /** Progress of the period's last weigh-in towards the target of `end`. Null when it can't be judged. */
+  progress: WeightProgress | null
+  /** The last weigh-in is further from the target than the start weight was. */
+  movedAway: boolean
+}
+
+/** Weigh-ins of a period, each next to the goals that applied that day: changing a target never redraws the past. */
+export function weightReport(source: Pick<AnalyticsSource, 'goalsOn' | 'today' | 'weights'>, range: DateRange): WeightReport {
+  const end = min(range.to, source.today)
+  const entries = sortEntries(source.weights).filter((e) => e.date >= range.from && e.date <= end)
+  const goalsAt = (date: string) => {
+    const { goals, known } = source.goalsOn(date)
+    return known ? { startKg: goals.startWeightKg, targetKg: goals.targetWeightKg } : null
+  }
+  const targetChanges: WeightReport['targetChanges'] = []
+  let goalsKnownFrom: string | null = null
+  let before = goalsAt(addDaysISO(range.from, -1))
+  for (let date = range.from; date <= end; date = addDaysISO(date, 1)) {
+    const now = goalsAt(date)
+    if (now) goalsKnownFrom ??= date
+    if (now && before && now.targetKg !== before.targetKg) targetChanges.push({ date, fromKg: before.targetKg, toKg: now.targetKg })
+    before = now
+  }
+  const partial = (from: string, to: string) => from < range.from || to > end
+  const endGoals = goalsAt(end)
+  const first = entries[0]
+  const last = entries.at(-1)
+  // Without a distance to cover, a percentage would mean nothing.
+  const progress = last && endGoals && endGoals.startKg !== endGoals.targetKg ? weightProgress(entries, endGoals.startKg, endGoals.targetKg) : null
+  return {
+    points: entries.map((e) => ({ date: e.date, weightKg: e.weightKg, targetKg: goalsAt(e.date)?.targetKg ?? null, startKg: goalsAt(e.date)?.startKg ?? null })),
+    changeKg: first && last && entries.length > 1 ? roundKg(last.weightKg - first.weightKg) : null,
+    averageKg: averageKg(entries.map((e) => e.weightKg)),
+    weeks: weeklyAverages(entries).map((w) => ({ ...w, partial: partial(w.start, addDaysISO(w.start, 6)) })),
+    months: monthlyAverages(entries).map((m) => ({ ...m, partial: partial(m.start, monthEnd(m.start)) })),
+    targetChanges,
+    goalsKnownFrom,
+    end,
+    endGoals,
+    progress,
+    movedAway: !!progress && (progress.gainedKg ?? 0) * (progress.targetKg - progress.startKg) < 0,
+  }
 }

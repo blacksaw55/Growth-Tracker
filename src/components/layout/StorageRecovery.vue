@@ -2,16 +2,18 @@
 import { TriangleAlert } from '@lucide/vue'
 import { ref } from 'vue'
 import AppButton from '@/components/common/AppButton.vue'
+import { recoveryOwner } from '@/services/cloud/offlineAccount'
 import { rawBackup } from '@/services/persistence'
 
 /** Shown instead of the app when saved data can't be opened or moved. Nothing has been changed at this point. */
 defineProps<{ message: string }>()
 const reload = () => window.location.reload()
 const failed = ref(false)
+const owner = recoveryOwner()
 async function backup(): Promise<void> {
   try {
     const { downloadFile } = await import('@/services/cloud/accountSetup')
-    downloadFile({ name: `growth-tracker-device-backup-${new Date().toISOString().slice(0, 10)}.json`, contents: await rawBackup() })
+    downloadFile({ name: `growth-tracker-${owner ? 'account' : 'preview'}-raw-backup-${new Date().toISOString().slice(0, 10)}.json`, contents: await rawBackup(owner) })
   } catch {
     failed.value = true
   }
@@ -29,6 +31,7 @@ async function backup(): Promise<void> {
         <AppButton variant="primary" @click="reload">Try again</AppButton>
         <AppButton @click="backup">Download a backup</AppButton>
       </div>
+      <p class="mt-3 text-xs text-ink-faint">The backup holds only {{ owner ? 'the account signed in on this device' : 'Preview data' }}. Anything else saved here stays untouched.</p>
       <p v-if="failed" class="mt-3 text-xs text-red-300">The backup couldn’t be created. Close other tabs of this app and try again.</p>
     </div>
   </main>

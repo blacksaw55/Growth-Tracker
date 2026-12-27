@@ -567,7 +567,7 @@ The app never interrupts you with an install prompt. Icons are in `public/icons`
 
 ### Service worker (`src/sw.ts`)
 - Stores the app's own built files only: every page, guide, drill and Chart.js, including pages you haven't opened yet.
-- Requests to Supabase are never intercepted or stored. Sign-in and password links always go to the network; nothing with a code or token is cached.
+- Requests to Supabase are never intercepted or stored. It is built as one classic script (`rollupFormat: 'iife'`). Sign-in and password links always go to the network; nothing with a code or token is cached.
 - It is active from the second page load after the first online visit. Settings shows **Works offline: Yes** when ready.
 
 ### Updates
@@ -603,6 +603,7 @@ All calculations are pure functions in `src/services/analytics.ts`, tested in `t
 - Averages use days with a record. Unknown foods are reported, not counted as zero. PG estimates are marked.
 - Workouts, study and meals are judged by the plan each day had. Rest, recovery and free days are never missed.
 - An unfinished week or month is compared with the same number of days of the one before.
+- **Weight** is shown against the target and start weight recorded for each weigh-in's own date, so changing 75 kg to 80 kg never redraws earlier weeks. Dates without a recorded target show no line. The numbers and averages belong to the selected period; the last group is labelled *All time*. No percentage is shown when the target is unknown, equals the start weight, or there is no weigh-in.
 
 ### Goal history
 From Stage 5 on, every change of goals is stored with its date (`goalHistory`, table `goal_versions`, migration `20261228000100`). Goals from before that were never recorded, so those days use your first recorded goals and the page says so. Until the migration is applied to a database, everything else syncs and the goal history waits on the device.
@@ -611,9 +612,11 @@ From Stage 5 on, every change of goals is stored with its date (`goalHistory`, t
 Off by default, set per device, with quiet hours, in the challenge time zone, and once across tabs. They work **only while the app is open** (also in the background). Reminders with the app closed would need Web Push: a VAPID key pair, a table of push subscriptions, and a scheduled Supabase Edge Function that sends them. That isn't built.
 
 ### Backups
-Settings › Storage and sync: **Export backup** is what you see now, including unsent changes. **Full device backup** is the raw content for every account used on this device (never sessions or passwords); keep it private.
+Settings › Storage and sync: **Export backup** is what you see now, including unsent changes. **Raw backup** is the exact stored content for whoever is using the app: Preview mode gets Preview data, an account gets only its own records, unsent changes and journaled changes. Other accounts, sign-in tokens and passwords are never included. The recovery screen follows the same rule, using the account still signed in on the device (otherwise Preview). A journal too damaged to tell whose it is stays on the device and is only counted (`leftOut`). To back up another account, sign in to it.
+
+This separates accounts inside the app. It isn't encryption: someone with access to this browser profile's developer tools can read what is stored on the device, so use separate browser or Windows profiles on a shared computer.
 
 ### Testing
-`npm test` runs everything offline. New in Stage 5: `deviceStorage` (move, interruption, full disk, tabs, isolation), `offline` (restart, reconnect, deletions, expired session), `analytics` (120 days), `reminders`, `pwa`.
+`npm test` runs everything offline. New in Stage 5: `deviceStorage` (move, interruption, full disk, tabs, isolation), `offline` (restart, reconnect, deletions, expired session), `analytics` (120 days), `reminders`, `pwa`. New in Stage 5.1: `backupPrivacy`, and weight targets over time in `analytics`.
 
 Check by hand on a real phone: install from Chrome on Android and Safari on iPhone; open in flight mode; log water, a workout set and a weigh-in; reconnect and see **Synced**; check the space around the camera cut-out and home bar; turn on a reminder with system notifications.

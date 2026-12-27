@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * Small Chart.js line chart for trends (e.g. body weight), themed for the
- * dark UI. Gaps (`null`) are skipped, not drawn as zero.
+ * dark UI. Gaps (`null`) are never drawn as zero: ordinary lines continue
+ * past them, stepped ones stop.
  */
 import type { Chart, ChartConfiguration, ChartDataset } from 'chart.js'
 import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
@@ -33,10 +34,12 @@ function datasets(): ChartDataset<'line', Data>[] {
     backgroundColor: s.color,
     borderWidth: 2,
     borderDash: s.dashed ? [5, 4] : [],
-    pointRadius: s.points === false ? 0 : 3,
+    // A single known value between gaps would be invisible as a line.
+    pointRadius: s.stepped ? s.data.map((v, i) => (v !== null && (s.data[i - 1] ?? null) === null && (s.data[i + 1] ?? null) === null ? 3 : 0)) : s.points === false ? 0 : 3,
     pointHoverRadius: 5,
-    tension: 0.25,
-    spanGaps: true,
+    tension: s.stepped ? 0 : 0.25,
+    stepped: s.stepped ?? false,
+    spanGaps: !s.stepped,
   }))
 }
 
