@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { after, before, describe, it } from 'node:test'
+import { useTestProject } from '../support/liveTarget'
 import { createClient } from '@supabase/supabase-js'
 import { createPhotoCloud, PHOTO_BUCKET, photoPath } from '@/services/photos/photoCloud'
 
@@ -18,9 +19,9 @@ for (const file of ['.env.local', '.env.test.local']) {
   }
 }
 Object.assign(env, process.env)
-const ready = ['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY', 'TEST_USER_A_EMAIL', 'TEST_USER_A_PASSWORD'].every((k) => env[k])
+const SKIP = useTestProject(env) ?? false
 
-describe('LIVE private photo storage', { skip: ready ? false : 'not configured — set up .env.local and .env.test.local' }, () => {
+describe('LIVE private photo storage', { skip: SKIP }, () => {
   const connect = () => createClient(env.VITE_SUPABASE_URL!, env.VITE_SUPABASE_ANON_KEY!, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } })
   const owner = connect()
   const visitor = connect()

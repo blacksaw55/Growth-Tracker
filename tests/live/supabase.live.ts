@@ -4,15 +4,16 @@
  * below are missing. Uses two test accounts you create in the dashboard;
  * cleans up every row they wrote at the end.
  *
- * Settings come from .env.local (URL + anon key) and .env.test.local
+ * Settings come from .env.test.local: a separate test project (TEST_SUPABASE_URL,
+ * TEST_SUPABASE_ANON_KEY; never the live one, see ../support/liveTarget.ts)
  * (test accounts) — both git-ignored and never printed:
- *   VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY
  *   TEST_USER_A_EMAIL, TEST_USER_A_PASSWORD, TEST_USER_B_EMAIL, TEST_USER_B_PASSWORD
  *   TEST_SIGNUP_EMAIL (optional: an inbox you own, to test registration)
  */
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { after, before, describe, it } from 'node:test'
+import { useTestProject } from '../support/liveTarget'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { createCloudSync } from '@/services/cloud/engine'
 import { MAPPERS } from '@/services/cloud/mappers'
@@ -36,10 +37,10 @@ function readEnv(file: string): Record<string, string> {
   )
 }
 const env = { ...readEnv('.env.local'), ...readEnv('.env.test.local'), ...process.env } as Record<string, string | undefined>
+const SKIP = useTestProject(env) ?? false
+const ready = !SKIP
 const url = env.VITE_SUPABASE_URL
 const anonKey = env.VITE_SUPABASE_ANON_KEY
-const ready = !!(url && anonKey && env.TEST_USER_A_EMAIL && env.TEST_USER_A_PASSWORD && env.TEST_USER_B_EMAIL && env.TEST_USER_B_PASSWORD)
-const SKIP = ready ? false : 'not configured — set up .env.local and .env.test.local (README › Testing against Supabase)'
 /** Every live test is listed (and counted as skipped) even when the project isn't configured. */
 const liveIt = (name: string, fn: () => Promise<void>, extraSkip: string | false = false) => it(name, { skip: SKIP || extraSkip }, fn)
 

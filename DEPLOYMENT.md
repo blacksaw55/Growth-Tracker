@@ -27,7 +27,7 @@ Everything named `VITE_…` is visible to anyone who opens the site. Never put a
 | --- | --- |
 | Framework | Vite |
 | Install / build / output | `npm ci` / `npm run build` / `dist` |
-| Node.js | 24.x (from `engines` in `package.json`, which overrides the dashboard) |
+| Node.js | 24.x (from `engines` in `package.json`; the dashboard may still show 26.x, and the build log says which was used) |
 | Production branch | `main` |
 
 **First time only:** Vercel › Add New › Project › import the GitHub repository › add the two environment variables for *Production* › Deploy. After changing a variable, redeploy: values are built into the files.

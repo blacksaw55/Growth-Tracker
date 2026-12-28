@@ -1,8 +1,13 @@
 # Changelog
 
-## 0.6.0 — unreleased (Stage 6: production readiness)
+## Unreleased (tests and documents only; the app is unchanged)
+- `npm run test:live` needs a separate test project and refuses the live site's one.
+- New two-account test for every synced table, on an isolated database.
+- Production checklist updated from the published site.
+
+## 0.6.0 — 28 December 2026 (Stage 6: production readiness)
 ### Security
-- Removed test logins from `.env.test.example`. They remain in Git history, so those passwords must be changed.
+- Removed test logins from `.env.test.example`. They remain in Git history; the owner has changed the password and deleted the exposed test users.
 - Security headers, including a Content-Security-Policy.
 ### Fixed
 - A missing file on the live site returned the HTML page with status 200; it is now a 404.

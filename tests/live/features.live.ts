@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { after, before, describe, it } from 'node:test'
+import { useTestProject } from '../support/liveTarget'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { ActionResult } from '@/types/common'
 import { setupStores } from '../support/storeHarness'
@@ -20,7 +21,7 @@ for (const file of ['.env.local', '.env.test.local']) {
   }
 }
 Object.assign(env, process.env)
-const ready = ['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY', 'TEST_USER_A_EMAIL', 'TEST_USER_A_PASSWORD'].every((k) => env[k])
+const SKIP = useTestProject(env) ?? false
 
 const DAY = '2026-12-21'
 const h = await setupStores(`${DAY}T03:00:00Z`)
@@ -91,7 +92,7 @@ const { personalBests } = await import('@/services/fitness')
 h.reset()
 for (const name of ['window', 'document', 'localStorage']) Reflect.deleteProperty(globalThis, name)
 
-describe('LIVE features between two sessions', { skip: ready ? false : 'not configured — set up .env.local and .env.test.local' }, () => {
+describe('LIVE features between two sessions', { skip: SKIP }, () => {
   const newClient = () => createClient(env.VITE_SUPABASE_URL!, env.VITE_SUPABASE_ANON_KEY!, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } })
   let clients: [SupabaseClient, SupabaseClient]
   let userId = ''

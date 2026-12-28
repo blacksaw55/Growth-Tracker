@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { after, before, describe, it } from 'node:test'
+import { useTestProject } from '../support/liveTarget'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { ServerRow, SyncTable } from '@/services/cloud/rows'
 import type { JourneyState } from '@/types/journey'
@@ -24,8 +25,9 @@ for (const file of ['.env.local', '.env.test.local']) {
   }
 }
 Object.assign(env, process.env)
-const ready = ['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY', 'TEST_USER_A_EMAIL', 'TEST_USER_A_PASSWORD', 'TEST_USER_B_EMAIL', 'TEST_USER_B_PASSWORD'].every((k) => env[k])
-const liveIt = (name: string, fn: () => Promise<void>) => it(name, { skip: ready ? false : 'not configured — set up .env.local and .env.test.local' }, fn)
+const SKIP = useTestProject(env) ?? false
+const ready = !SKIP
+const liveIt = (name: string, fn: () => Promise<void>) => it(name, { skip: SKIP }, fn)
 
 // The stores need a browser-like environment and a fixed clock; both are removed before any network use.
 const h = await setupStores('2026-12-21T03:00:00Z')
