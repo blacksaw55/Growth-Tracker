@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { todayISO, useNow } from '@/composables/useNow'
 import { FOODS } from '@/data/foods'
-import { createDefaultMealTemplates, createDefaultSlots, createDefaultWeeklyPlan } from '@/data/mealPlan'
+import { createDefaultMealTemplates, createDefaultSlots, createDefaultWeeklyPlan, retimeOldDefaults } from '@/data/mealPlan'
 import {
   applyPgEstimates,
   buildDayMeals,
@@ -23,8 +23,11 @@ import {
 import {
   createSyncedAutosave,
   describeStorageError,
+  deviceStorage,
+  KEY_PREFIX,
   mergeNutritionState,
   nutritionRepository,
+  storageNamespace,
   type StoredEntry,
 } from '@/services/persistence'
 import type { ActionResult, LoadStatus } from '@/types/common'
@@ -153,10 +156,39 @@ export const useNutritionStore = defineStore('nutrition', () => {
       autosave.schedule()
       cloud?.pushSoon()
     }
+    moveOldDefaultTimes(cloud !== null)
     // Today's plan is pinned when the day starts and follows template,
     // schedule and preference changes for meals you haven't touched yet.
     // A new date gets a new record; earlier days are never rewritten.
     watch(() => [todayISO.value, JSON.stringify(freshPlanFor(todayISO.value))], syncToday, { immediate: true })
+  }
+
+  /** Once per copy of the data, so a time you set back afterwards stays. */
+  function moveOldDefaultTimes(synced: boolean): void {
+    if (status.value !== 'ready') return
+    const doneKey = `${KEY_PREFIX}${storageNamespace()}meal-times-moved`
+    if (deviceStorage().getItem(doneKey) !== null) return
+    const move = () => {
+      const moved = retimeOldDefaults(state.value.slots)
+      if (moved.some((slot, i) => slot !== state.value.slots[i])) state.value.slots = moved
+      try {
+        deviceStorage().setItem(doneKey, '1')
+      } catch {
+        // Checked again next time.
+      }
+    }
+    if (!synced) return move()
+    // An account: first read the server, so a time changed on another device is never overwritten.
+    const sync = useSyncStore()
+    const stop = watch(
+      () => sync.statuses.nutrition?.pulled,
+      (pulled) => {
+        if (!pulled) return
+        move()
+        queueMicrotask(() => stop())
+      },
+      { immediate: true },
+    )
   }
 
   function pruneHistory(): void {

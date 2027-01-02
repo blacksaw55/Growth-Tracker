@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { LogIn } from '@lucide/vue'
 import { ref, useId } from 'vue'
+import { useRouter } from 'vue-router'
 import AuthShell from '@/components/auth/AuthShell.vue'
 import GoogleButton from '@/components/auth/GoogleButton.vue'
 import PasswordField from '@/components/auth/PasswordField.vue'
@@ -8,6 +9,7 @@ import AppButton from '@/components/common/AppButton.vue'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
+const router = useRouter()
 const email = ref('')
 const password = ref('')
 const busy = ref(false)
@@ -39,6 +41,11 @@ async function google(): Promise<void> {
     busy.value = false
     error.value = result.error
   }
+}
+
+function continueInPreview(): void {
+  auth.choosePreview()
+  void router.push({ name: 'dashboard' })
 }
 
 async function resend(): Promise<void> {
@@ -76,7 +83,7 @@ async function resend(): Promise<void> {
     <template #footer>
       New here? <RouterLink :to="{ name: 'register' }" class="text-accent hover:underline">Create an account</RouterLink>
       <span class="mx-1.5">·</span>
-      <RouterLink :to="{ name: 'dashboard' }" class="hover:text-ink-muted">Continue in Preview mode</RouterLink>
+      <button type="button" class="hover:text-ink-muted" @click="continueInPreview">Continue in Preview mode</button>
     </template>
   </AuthShell>
 </template>

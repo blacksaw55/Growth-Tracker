@@ -13,6 +13,8 @@ export type AuthMode = 'preview' | 'account'
 
 /** Why the user is on the sign-in page after a reload (shown once). */
 const NOTICE_KEY = `${KEY_PREFIX}auth-notice`
+/** This browser chose "Continue in Preview mode" on the sign-in page (until someone signs in). */
+const PREVIEW_KEY = `${KEY_PREFIX}preview-chosen`
 /** Per account and device: "don't ask again about importing this device's preview data". */
 export const deviceDecisionKey = (userId: string) => `${KEY_PREFIX}device-decision:${userId}`
 
@@ -58,6 +60,8 @@ export const useAuthStore = defineStore('auth', () => {
   const user = shallowRef<User | null>(null)
   const session = shallowRef<Session | null>(null)
   const recovery = ref(false)
+  /** Signed out, and chose to use the tracker without an account: the sign-in page isn't shown first. */
+  const previewChosen = ref(false)
   /** Account has no tracker data yet, or this device's preview data hasn't been offered for import. */
   const needsSetup = ref<null | { initialized: boolean; source: string | null; hasRows: boolean; cloud: DataSummary }>(null)
   const notice = ref<string | null>(null)
@@ -77,6 +81,25 @@ export const useAuthStore = defineStore('auth', () => {
 
   const provider = computed(() => (user.value?.app_metadata?.provider as string | undefined) ?? 'email')
   const displayName = computed(() => (user.value?.user_metadata?.full_name as string | undefined) ?? user.value?.email?.split('@')[0] ?? '')
+
+  function choosePreview(): void {
+    previewChosen.value = true
+    try {
+      localStorage.setItem(PREVIEW_KEY, '1')
+    } catch {
+      // Remembered until this page closes.
+    }
+  }
+
+  function restorePreviewChoice(): void {
+    try {
+      // Signing in ends the choice, so signing out leads back to the sign-in page.
+      if (mode.value === 'account') localStorage.removeItem(PREVIEW_KEY)
+      previewChosen.value = mode.value === 'preview' && localStorage.getItem(PREVIEW_KEY) !== null
+    } catch {
+      previewChosen.value = false
+    }
+  }
 
   function takeNotice(): void {
     try {
@@ -172,6 +195,7 @@ export const useAuthStore = defineStore('auth', () => {
         // Signed in but the account couldn't be checked: stay locked (no loading, no writing).
         if (mode.value === 'account') setupError.value = { reason: 'error', message: friendlyAuthError(error as Error) }
       } finally {
+        restorePreviewChoice()
         ready.value = true
       }
     })()
@@ -324,7 +348,7 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  /** Sends pending changes first (if online), then signs out and reloads into Preview mode. */
+  /** Sends pending changes first (if online), then signs out and reloads at the sign-in page. */
   async function signOut(): Promise<void> {
     const sync = useSyncStore()
     try {
@@ -338,7 +362,7 @@ export const useAuthStore = defineStore('auth', () => {
     if (client) await within(client.auth.signOut({ scope: 'local' }).catch(() => null), 4000, null)
     // Signing out must work offline too: no session may stay on this device.
     localStorage.removeItem(AUTH_STORAGE_KEY)
-    reloadAs(null, '/')
+    reloadAs(null, '/auth/login')
   }
 
   return {
@@ -350,6 +374,8 @@ export const useAuthStore = defineStore('auth', () => {
     provider,
     displayName,
     recovery,
+    previewChosen,
+    choosePreview,
     needsSetup,
     setupError,
     storageError,

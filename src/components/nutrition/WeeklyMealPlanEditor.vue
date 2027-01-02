@@ -17,6 +17,11 @@ const { slots, weeklyPlan } = storeToRefs(nutrition)
 const weekday = ref(weekdayOf(todayISO.value))
 const isGymDay = computed(() => fitness.schedule.find((d) => d.weekday === weekday.value)?.kind === 'workout')
 const daySlots = computed(() => slots.value.filter((s) => s.days === 'all' || (s.days === 'workout') === isGymDay.value))
+const dayKind = computed(() => {
+  if (!isGymDay.value) return 'non-gym day (optional morning snack)'
+  const preWorkout = slots.value.find((s) => s.id === 'pre_workout')
+  return preWorkout ? `gym day (pre-workout at ${formatTime(preWorkout.time)})` : 'gym day'
+})
 const error = ref<string | null>(null)
 
 function selected(slot: MealSlot): string {
@@ -55,7 +60,7 @@ function choose(slot: MealSlot, templateId: string): void {
       </button>
     </div>
     <p class="text-xs text-ink-faint">
-      {{ weekdayName(weekday) }} is a {{ isGymDay ? 'gym day (pre-workout at 6 AM)' : 'non-gym day (optional morning snack)' }}.
+      {{ weekdayName(weekday) }} is a {{ dayKind }}.
       Changes apply from today for meals you haven’t ticked; past days keep their meals.
     </p>
     <ul class="divide-y divide-line rounded-lg border border-line">

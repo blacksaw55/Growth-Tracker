@@ -6,6 +6,7 @@ import AppButton from '@/components/common/AppButton.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { useNutritionStore, type TodayMeal } from '@/stores/nutrition'
+import { formatTime } from '@/utils/date'
 import { formatAmount, formatItemNutrients } from '@/utils/nutritionFormat'
 import AddFoodDialog from './AddFoodDialog.vue'
 import MealItemsDialog from './MealItemsDialog.vue'
@@ -16,6 +17,12 @@ import NutritionTotals from './NutritionTotals.vue'
 const nutrition = useNutritionStore()
 const { todayMeals, todaySummary, goal, today } = storeToRefs(nutrition)
 
+const dayDescription = computed(() => {
+  if (!today.value?.isWorkoutDay) return 'Non-gym day · optional morning snack'
+  const preWorkout = todayMeals.value.find((m) => m.slotId === 'pre_workout')
+  return preWorkout ? `Gym day · pre-workout at ${formatTime(preWorkout.time)}` : 'Gym day'
+})
+
 const editingSlot = ref<string | null>(null)
 const editing = computed<TodayMeal | null>(() => todayMeals.value.find((m) => m.slotId === editingSlot.value) ?? null)
 const addingFood = ref(false)
@@ -24,7 +31,7 @@ const addingFood = ref(false)
 <template>
   <BaseCard
     title="Today’s meals"
-    :description="today?.isWorkoutDay ? 'Gym day · pre-workout at 6 AM' : 'Non-gym day · optional morning snack'"
+    :description="dayDescription"
   >
     <template #actions>
       <AppButton size="sm" variant="ghost" @click="addingFood = true"><Plus /> Extra food</AppButton>

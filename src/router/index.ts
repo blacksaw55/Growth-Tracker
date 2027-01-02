@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { signedOutRedirect } from './signedOutStart'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -47,8 +48,8 @@ router.beforeEach(async (to) => {
     if (to.meta.guestOnly) return { name: 'dashboard' }
     if (auth.needsSetup && !to.meta.bare) return { name: 'welcome' }
   }
-  if (to.name === 'welcome' && auth.mode !== 'account') return { name: 'login' }
-  return true
+  // Signed out: sign-in comes first, unless Preview mode was chosen in this browser.
+  return signedOutRedirect(to, auth) ?? true
 })
 
 // A page's file can be gone after a new version was published (only before the app is stored for

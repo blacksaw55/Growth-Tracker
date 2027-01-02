@@ -11,7 +11,7 @@ A personal productivity app for a **120-day career and fitness journey**: daily 
 | 3.1 | Water, food notes, monthly workout analytics, PG estimates, history fixes | ✅ |
 | 4 | Supabase accounts, cloud database and cross-device sync | ✅ built; database, security and sync verified live (Stage 4.2). Browser sign-in, emails and Google still to verify |
 
-> **Two ways to use it.** Without signing in, everything stays on this device (Preview mode). With an account it syncs between your devices. Both keep working offline. Clearing this site's data in the browser removes what hasn't synced, so export a backup first (Settings › Storage and sync).
+> **Two ways to use it.** The sign-in page opens first. Choose *Continue in Preview mode* there to use it without an account: everything then stays on this device. With an account it syncs between your devices. Both keep working offline. Clearing this site's data in the browser removes what hasn't synced, so export a backup first (Settings › Storage and sync).
 
 ---
 
@@ -168,7 +168,7 @@ Four tabs (`?tab=today|workout|nutrition|weight`). On phones the Today tab puts 
 
 **Nutrition**
 - **Vegetarian by default, eggs optional** (Settings). No meat, no whey or protein powder anywhere.
-- **Meal slots:** 6:00 pre-workout (gym days) or 6:30 optional morning snack (other days), 8:30 breakfast, 1:00 PG lunch, 5:00 evening snack, 7:30 PG dinner, 9:45 optional night snack. Times are editable.
+- **Meal slots:** 6:10 pre-workout (gym days) or 6:30 optional morning snack (other days), 8:45 breakfast, 1:00 PG lunch, 5:00 evening snack, 7:30 PG dinner, 9:45 optional night snack. Times are editable.
 - **7-day rotation** of simple meals you can make with an induction and a fridge (besan chilla, oats, paneer bhurji, poha; sattu, chana, peanuts, PB sandwich, milk; PG lunch/dinner with curd, roasted chana, paneer or soya). Each option lists foods, quantities (g / ml / pieces, raw vs cooked labelled), approximate kcal and protein, preparation and alternatives. You can edit the rotation, edit options and create your own.
 - **Logging:** tick a meal as eaten, change portions or foods ("Edit what I ate"), swap to another option, skip optional meals, add extra food, add custom foods.
 - **Planned vs consumed are separate.** Consumed totals come only from what you ticked and logged. Optional items (e.g. dates) count only if you keep them in.
@@ -273,7 +273,7 @@ The app has two modes:
 
 | | Preview mode | Account |
 | --- | --- | --- |
-| When | Not signed in (or Supabase not configured) | Signed in |
+| When | *Continue in Preview mode* on the sign-in page, remembered in this browser until you sign in (or Supabase not configured) | Signed in |
 | Data | This browser's IndexedDB (`my-growth-tracker:<store>`) | The Supabase database, plus a local copy per account (`my-growth-tracker:u:<user id>:<store>`) |
 | Header | "Preview mode · Sign in to sync" | Sync status: Synced · Saving · Pending changes · Offline · Sync failed — Retry |
 
@@ -324,7 +324,7 @@ Signing in, out or switching accounts reloads the app into that account's own st
   - **"One per …" rules** in the account (one weigh-in per date, one active workout) are resolved instead of failing: the account's weigh-in for that date is kept and this device's value and note are added to its note; this device's active workout is saved as finished (sets kept). Every such decision is listed on screen after the import.
 - **Safe and repeatable:** each record's database id is derived from your account and the app's own id, so retrying after a failure never creates duplicates and all relationships (topic → sessions, workout → exercises → sets, meal → logged foods) are rebuilt. Rows are written in parent-first batches (each batch is one transaction).
 - **Verified:** every written row is read back and compared with the source. Only then is the account marked as set up (`profiles.data_initialized_at`). An interrupted import shows "A previous set-up didn't finish" and can simply be run again.
-- **The Preview data is never changed or deleted.** Sign out to see it again. The choice is remembered per account on this device, so another account signing in on a shared device is asked separately and never gets this data automatically.
+- **The Preview data is never changed or deleted.** Sign out and choose *Continue in Preview mode* to see it again. The choice is remembered per account on this device, so another account signing in on a shared device is asked separately and never gets this data automatically.
 - Nothing syncs (and no defaults are written) until the choice is made.
 
 ### Start-up checks

@@ -9,14 +9,28 @@ import type { MealSlot, MealTemplate, WeeklyMealPlan } from '@/types/nutrition'
 
 export function createDefaultSlots(): MealSlot[] {
   return [
-    { id: 'pre_workout', label: 'Pre-workout', time: '06:00', optional: false, pg: false, days: 'workout' },
+    { id: 'pre_workout', label: 'Pre-workout', time: '06:10', optional: false, pg: false, days: 'workout' },
     { id: 'morning_snack', label: 'Morning snack', time: '06:30', optional: true, pg: false, days: 'non-workout' },
-    { id: 'breakfast', label: 'Breakfast', time: '08:30', optional: false, pg: false, days: 'all' },
+    { id: 'breakfast', label: 'Breakfast', time: '08:45', optional: false, pg: false, days: 'all' },
     { id: 'lunch', label: 'PG lunch', time: '13:00', optional: false, pg: true, days: 'all' },
     { id: 'evening_snack', label: 'Evening snack', time: '17:00', optional: false, pg: false, days: 'all' },
     { id: 'dinner', label: 'PG dinner', time: '19:30', optional: false, pg: true, days: 'all' },
     { id: 'night_snack', label: 'Night snack', time: '21:45', optional: true, pg: false, days: 'all' },
   ]
+}
+
+/** Default times that changed (pre-workout was at wake-up time, too close to leaving for the gym). */
+const RETIMED: Partial<Record<MealSlot['id'], { from: string; to: string }>> = {
+  pre_workout: { from: '06:00', to: '06:10' },
+  breakfast: { from: '08:30', to: '08:45' },
+}
+
+/** Moves meals still at an old default time to the new one; times you chose stay. */
+export function retimeOldDefaults(slots: readonly MealSlot[]): MealSlot[] {
+  return slots.map((slot) => {
+    const change = RETIMED[slot.id]
+    return change && slot.time === change.from ? { ...slot, time: change.to } : slot
+  })
 }
 
 const t = (
@@ -30,7 +44,7 @@ const t = (
 
 export function createDefaultMealTemplates(): MealTemplate[] {
   return [
-    // 6:00 AM, gym days
+    // 6:10 AM, gym days
     t(
       'pw-banana',
       'pre_workout',
@@ -46,7 +60,7 @@ export function createDefaultMealTemplates(): MealTemplate[] {
     t('ms-banana-almonds', 'morning_snack', 'Banana & almonds', [{ foodId: 'banana', quantity: 1 }, { foodId: 'almonds', quantity: 12 }], 'Soak the almonds overnight in the fridge if you like.'),
     t('ms-milk', 'morning_snack', 'Glass of milk', [{ foodId: 'milk', quantity: 200 }], 'Warm it on the induction or drink it cold.'),
 
-    // 8:30 AM
+    // 8:45 AM
     t(
       'bf-besan-chilla',
       'breakfast',

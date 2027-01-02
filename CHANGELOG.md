@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased (tests and documents only; the app is unchanged)
+## Unreleased
+- Signed out, the sign-in page opens first. *Continue in Preview mode* is remembered in this browser until you sign in.
+- Pre-workout is at 6:10 instead of wake-up time, gym 6:30–8:30, breakfast 8:45. Saved meal times move only if they were still the old defaults.
 - `npm run test:live` needs a separate test project and refuses the live site's one.
 - New two-account test for every synced table, on an isolated database.
 - Production checklist updated from the published site.

@@ -16,9 +16,9 @@ export const WFH_DAYS: readonly number[] = [3, 5]
 
 export const ROUTINE = {
   wake: '06:00',
-  gymStart: '06:15',
+  gymStart: '06:30',
   /** 2–2.5 h including travel. */
-  gymEnd: '08:15',
+  gymEnd: '08:30',
   recovery: '07:00',
   workStart: '10:00',
   workEnd: '19:00',

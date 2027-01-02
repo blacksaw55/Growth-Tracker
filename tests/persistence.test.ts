@@ -116,7 +116,7 @@ describe('daily schedule', () => {
     const monday = buildDailySchedule(parseISODate('2026-12-21'), { fitness: { kind: 'workout', templateId: 'upper-a', title: 'Upper Body A' }, meals, studySlots: [] })
     const gym = monday.find((i) => i.id === 'gym')
     assert.deepEqual(gym?.link, { kind: 'workout' })
-    assert.equal(gym?.until, '08:15')
+    assert.equal(gym?.until, '08:30')
     const wednesday = buildDailySchedule(parseISODate('2026-12-23'), { fitness: { kind: 'recovery', templateId: null, title: 'Recovery & walking' }, meals, studySlots: [] })
     assert.ok(!wednesday.some((i) => i.id === 'gym'))
     assert.deepEqual(wednesday.find((i) => i.id === 'recovery')?.link, { kind: 'recovery' })

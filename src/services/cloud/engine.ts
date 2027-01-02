@@ -39,6 +39,8 @@ export interface CloudSyncSnapshot {
   lastSyncedAt: string | null
   error: string | null
   pendingChanges: number
+  /** The server's data was really read since this page opened (`lastSyncedAt` may be remembered, or a push with nothing to send). */
+  pulled: boolean
 }
 
 /** A change this device made that the server hasn't confirmed: the row to write, or `null` = delete. */
@@ -109,7 +111,7 @@ export function createCloudSync<S>(options: CloudSyncOptions<S>) {
   /** Last saved queue (JSON), to skip identical writes. */
   let savedPending = ''
   let storageProblem: string | null = null
-  const snapshot: CloudSyncSnapshot = { status: 'idle', lastSyncedAt: null, error: null, pendingChanges: 0 }
+  const snapshot: CloudSyncSnapshot = { status: 'idle', lastSyncedAt: null, error: null, pendingChanges: 0, pulled: false }
 
   function report(patch: Partial<CloudSyncSnapshot>): void {
     Object.assign(snapshot, patch)
@@ -325,6 +327,7 @@ export function createCloudSync<S>(options: CloudSyncOptions<S>) {
     }
     cursor = result.server_time
     persistBase(!replace)
+    report({ pulled: true })
   }
 
   // ── Push ───────────────────────────────────────────────────────────────

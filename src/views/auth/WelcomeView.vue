@@ -159,7 +159,7 @@ onMounted(async () => {
         <template v-if="!setup.initialized">
           <AppButton variant="primary" class="h-11 w-full sm:h-10" @click="run('import')"><CloudUpload /> Copy this device’s data into my account</AppButton>
           <AppButton class="w-full" @click="run('fresh')"><Sparkles /> Start fresh in my account</AppButton>
-          <p class="text-[11px] text-ink-faint">Either way, the Preview data stays in this browser untouched — you can come back to it by signing out.</p>
+          <p class="text-[11px] text-ink-faint">Either way, the Preview data stays in this browser untouched — you can come back to it by signing out and choosing Preview mode.</p>
         </template>
         <template v-else>
           <AppButton variant="primary" class="h-11 w-full sm:h-10" @click="run('keep')">Keep my account’s data</AppButton>
